@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 1 课:DDD 全景 — 领域驱动设计入门</title>
+<link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+
+<h1>第 1 课:DDD 全景与两大支柱</h1>
+<p class="subtitle">领域驱动设计入门 · 学会看地图,再学走路</p>
+
+<div class="mission-note">
+🎯 <strong>与你的目标的关系:</strong>你要在 Java/Spring 项目中落地 DDD。本课建立整张地图——先分清"战略设计"和"战术设计"两个层面,以后所有概念(实体、聚合、限界上下文…)都有它的位置。
+</div>
+
+<h2>1. DDD 是什么?</h2>
+
+<p><strong>领域驱动设计(Domain-Driven Design, DDD)</strong> 是一种软件开发方法,它的核心是:<strong>把软件的设计建立在"对业务领域深入理解"的基础上,让领域模型(domain model)成为代码的骨架。</strong></p>
+
+<p>Martin Fowler 的定义一针见血:</p>
+
+<blockquote>
+"DDD is an approach to software development that centers the development on programming a domain model that has a rich understanding of the processes and rules of a domain."
+</blockquote>
+<p class="citation">— Martin Fowler, "Domain-Driven Design" (martinfowler.com/bliki/DomainDrivenDesign.html)</p>
+
+<p>这个定义的三个关键词:</p>
+<ul>
+  <li><strong>centers on</strong> —— 模型是中心,不是附属品。</li>
+  <li><strong>rich understanding</strong> —— 不是建几张表、写几个 CRUD,而是把业务的<strong>过程和规则</strong>写进代码。</li>
+  <li><strong>processes and rules</strong> —— 关注的是业务逻辑本身,而不是技术细节。</li>
+</ul>
+
+<h2>2. DDD 解决什么问题?</h2>
+
+<p>为什么需要 DDD?Fowler 的提醒很重要:</p>
+
+<blockquote>
+DDD is "particularly suited to complex domains, where a lot of often-messy logic needs to be organized."
+</blockquote>
+<p class="citation">— Martin Fowler, 同上</p>
+
+<p>换句话说:<strong>DDD 不是银弹。</strong>如果你的业务就是简单的增删改查(CRUD),DDD 的重度建模是过度工程。<strong>当领域逻辑复杂、规则混乱、术语含糊时,DDD 才真正发力。</strong></p>
+
+<p>DDD 对付的核心敌人是<strong>复杂性</strong>:</p>
+<ul>
+  <li><strong>业务复杂性</strong>:规则多、状态多、概念之间有纠缠不清的关系。</li>
+  <li><strong>沟通复杂性</strong>:业务专家说"退货",开发人员理解成"删除订单行"——术语不一致导致返工。</li>
+</ul>
+
+<h2>3. 两大支柱:战略设计 与 战术设计</h2>
+
+<p>DDD 由两个层面组成,初学者最常见的错误就是<strong>只学战术、忽略战略</strong>。两层的分工:</p>
+
+<table>
+  <tr><th></th><th>战略设计 (Strategic Design)</th><th>战术设计 (Tactical Design)</th></tr>
+  <tr><td><strong>回答的问题</strong></td><td>系统边界画在哪?模型怎么切?</td><td>单个模型内部用什么结构?</td></tr>
+  <tr><td><strong>关键概念</strong></td><td>领域、子域、限界上下文、通用语言、上下文映射</td><td>实体、值对象、聚合、仓储、领域服务、领域事件</td></tr>
+  <tr><td><strong>作用范围</strong></td><td>大系统、多团队、微服务划分</td><td>一个限界上下文内部</td></tr>
+  <tr><td><strong>本课程对应</strong></td><td>后续课程(第 3 课起)</td><td><strong>本课 + 第 2 课</strong></td></tr>
+</table>
+
+<p>Martin Fowler 评价 DDD 的核心贡献,恰好就是这两层加上两个支撑概念:</p>
+<ul>
+  <li><strong>通用语言 (Ubiquitous Language)</strong> —— 把领域术语"嵌入我们构建的软件系统",让模型活在代码里,而不是纸上。</li>
+  <li><strong>Evans 分类</strong> —— 把对象组织为实体、值对象、服务对象(这是"对象思考"的一个关键补充)。</li>
+  <li><strong>聚合 (Aggregate)</strong> —— 一致性边界。</li>
+  <li><strong>战略设计</strong> —— 把大领域组织成"限界上下文网络",这是前所未有的洞见。</li>
+</ul>
+<p class="citation">— Martin Fowler, 同上;Fowler 对这四点的论述见原链接。</p>
+
+<h2>4. 通用语言:一切的地基</h2>
+
+<p><strong>通用语言 (Ubiquitous Language)</strong> 是 DDD 最容易被忽视、却最根基的概念:业务专家与开发团队使用<strong>同一套术语</strong>讨论与编码。模型中的类名、方法名、变量名,都应该直接来自这套术语——而不是来自技术命名("OrderService" 里的 Order 应该就是业务上的"订单",而不是数据库表名)。</p>
+
+<p>一个反例场景(希望你熟悉):</p>
+<pre><code>// 业务说"取消订单",代码里却叫……  // 业务说"退货",代码里却叫……
+public void deleteOrder() { }        public void removeOrderItem() { }</code></pre>
+
+<p>当术语不一致,业务专家无法读懂代码,需求传达失真,模型就失去了唯一的真实来源。<strong>通用语言是"领域模型作为沟通中介"的保障。</strong></p>
+
+<h2>5. 领域模型:知识压缩进代码</h2>
+
+<p>领域模型(domain model)不是一个"数据类图",而是<strong>业务规则的可执行表达</strong>。看一个 Java 例子——同样是"订单",两种做法天差地别:</p>
+
+<pre><code>// ❌ 贫血模型(anemic model):只有数据,没有规则
+public class Order {
+    private Long id;
+    private String status;      // String 状态,谁都能改
+    private List&lt;OrderItem&gt; items;
+    public Long getId() { return id; }
+    public void setStatus(String status) { this.status = status; }
+    // ……一堆 getter/setter
+}
+
+// ✅ 富模型(rich model):规则封装在实体内
+public class Order {
+    private OrderId id;
+    private OrderStatus status;   // 枚举,状态机
+    private List&lt;OrderItem&gt; items;
+
+    public void cancel(String reason) {
+        if (status == OrderStatus.SHIPPED)
+            throw new IllegalStateException("已发货订单不能取消");
+        this.status = OrderStatus.CANCELLED;
+        // 业务规则在实体里,而不是散落在 Service 里
+    }
+}</code></pre>
+
+<p class="citation">— 贫血模型概念见 Martin Fowler, "AnemicDomainModel" (martinfowler.com/bliki/AnemicDomainModel.html);微软 Azure 架构中心对"实体应封装行为"的论述见引用 [2]。</p>
+
+<p>这就是 Evans 所说的"把知识压缩进模型":<strong>规则属于模型,不属于外层 Service。</strong></p>
+
+<h2>6. 关键提醒:模型要演化,不是设计出来</h2>
+
+<p>Fowler 特别强调(这纠正一个普遍误解):</p>
+
+<blockquote>
+DDD models should be "evolving them during the life of the software product," not designed up-front.
+</blockquote>
+<p class="citation">— Martin Fowler, 同上(他把这关联到极限编程 XP 的做法)</p>
+
+<p>也就是说:<strong>不要指望一次性画完模型图再写代码。</strong>模型随业务理解加深而迭代——这也是 DDD 需要"持续与业务专家对话"的原因。</p>
+
+<h2>7. 你的第一个收获</h2>
+
+<p>学完本课,你应该能回答三句话(背下来):</p>
+<ol>
+  <li>DDD 是把<strong>领域模型</strong>作为软件核心的开发方法,专治<strong>复杂领域</strong>。</li>
+  <li>它分<strong>战略设计</strong>(边界:限界上下文、通用语言)和<strong>战术设计</strong>(内部结构:实体、值对象、聚合)。</li>
+  <li>模型是<strong>演化的</strong>,不是一次画完的。</li>
+</ol>
+
+<div id="quiz-container"></div>
+
+<h2>8. 课后建议</h2>
+
+<p><strong>推荐阅读(primary source):</strong><a href="https://martinfowler.com/bliki/DomainDrivenDesign.html">Martin Fowler: Domain-Driven Design</a> —— 全文约 10 分钟,是理解 DDD 定位最好的短篇。</p>
+
+<p><strong>推荐书单(按顺序):</strong></p>
+<ul>
+  <li>《Learning Domain-Driven Design》— Vlad Khononov:现代入门,先读它建立直觉。</li>
+  <li>《Implementing Domain-Driven Design》— Vaughn Vernon:Java 实现细节,进阶必读。</li>
+  <li>《Domain-Driven Design》— Eric Evans:原典,术语的最终权威,难读但值得。</li>
+</ul>
+
+<div class="next">
+↗ 下一课:<a href="0002-entities-and-value-objects.html">第 2 课:实体与值对象——领域建模的第一块砖</a><br>
+📚 <a href="../reference/glossary.html">词汇表</a> · <a href="../RESOURCES.md">资源列表</a>
+</div>
+
+<hr>
+<p class="citation">📖 本课依据:Martin Fowler DDD bliki(已核实);Microsoft Azure Architecture Center, "Use Tactical DDD to Design Microservices"(已核实)。本课是学习过程的一部分——<strong>有任何不清楚的地方,随时问我。</strong></p>
+
+<script src="../assets/quiz.js"></script>
+<script>
+makeQuiz(document.getElementById("quiz-container"), [
+  {
+    q: "DDD 最适合用在什么场景?",
+    options: [
+      "任何业务系统,包括简单 CRUD",
+      "领域逻辑复杂、规则混乱、术语含糊的系统",
+      "数据量很大的系统",
+      "需要快速交付原型的系统"
+    ],
+    answer: 1,
+    explain: "Fowler:DDD 'particularly suited to complex domains, where a lot of often-messy logic needs to be organized.' 简单 CRUD 用 DDD 是过度工程。",
+    source: "Martin Fowler, DomainDrivenDesign bliki"
+  },
+  {
+    q: "下列哪一项属于战略设计的核心概念?",
+    options: [
+      "实体与值对象",
+      "聚合与仓储",
+      "限界上下文与通用语言",
+      "领域事件与工厂"
+    ],
+    answer: 2,
+    explain: "战略设计处理系统边界:限界上下文、子域、通用语言、上下文映射。实体、值对象、聚合、仓储、领域事件都属于战术设计(单个上下文内部的结构)。",
+    source: "Evans 原书的分层;本课表格"
+  },
+  {
+    q: "关于领域模型,Fowler 最重要的提醒是?",
+    options: [
+      "模型应当在开发前一次性设计完整",
+      "模型应当在软件生命周期中持续演化",
+      "模型应当完全由数据库表驱动",
+      "模型应当由架构师单独设计"
+    ],
+    answer: 1,
+    explain: "Fowler 强调 DDD 模型是 'evolving them during the life of the software product',与极限编程的自然结合——不要 up-front 画完图再写码。",
+    source: "Martin Fowler, DomainDrivenDesign bliki"
+  }
+]);
+</script>
+</body>
+</html>

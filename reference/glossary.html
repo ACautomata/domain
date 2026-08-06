@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DDD 词汇表 — 领域驱动设计术语</title>
+<link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+
+<h1>DDD 词汇表</h1>
+<p class="subtitle">领域驱动设计术语表 · 所有课程统一使用本表术语</p>
+
+<div class="mission-note">
+📚 本表是全课程的核心参考文档,随学习进度持续扩充。打印友好,可作速查卡。
+</div>
+
+<h2>战略设计层</h2>
+
+<dl>
+  <dt><strong>领域 (Domain)</strong></dt>
+  <dd>软件所要解决问题的业务空间。一个软件系统往往服务于多个领域(如电商有订单、库存、支付)。</dd>
+
+  <dt><strong>子域 (Subdomain)</strong></dt>
+  <dd>把领域切分出的相对独立的业务区域。按业务重要性分三类:核心域(公司的差异化竞争力)、支撑子域(支持核心但非差异化)、通用子域(如认证,几乎所有系统相同)。</dd>
+
+  <dt><strong>限界上下文 (Bounded Context)</strong></dt>
+  <dd>模型边界:一个限界上下文内部有一个自洽、无歧义的领域模型。不同上下文里,同一个词可以有不同含义(如"订单"在销售上下文和仓库上下文中意义不同)。<strong>这是战略设计的核心概念。</strong></dd>
+
+  <dt><strong>通用语言 (Ubiquitous Language)</strong></dt>
+  <dd>业务专家与开发团队共享的一套术语,同时用于讨论和编码。类名、方法名、变量名直接来自这套术语。确保"代码说的"与"业务说的"是同一件事。</dd>
+
+  <dt><strong>上下文映射 (Context Map)</strong></dt>
+  <dd>描述各限界上下文之间关系的图。常用关系模式:防腐层 (ACL)、共享内核 (Shared Kernel)、客户-供应商 (Customer-Supplier)、跟随者 (Conformist)、发布语言 (Published Language) 等。</dd>
+</dl>
+
+<h2>战术设计层</h2>
+
+<dl>
+  <dt><strong>实体 (Entity)</strong></dt>
+  <dd>有唯一身份、身份随时间持续的对象。相等性按身份判定,属性可变但身份不变。例:客户、账户、订单。<strong>规则必须封装在实体内部</strong>(否则就是贫血模型)。</dd>
+
+  <dt><strong>值对象 (Value Object)</strong></dt>
+  <dd>无身份、由属性值定义、不可变的对象。相等性按属性值判定,更新 = 新建实例替换。可含无副作用的业务逻辑。例:金额、地址、颜色。<strong>建模默认首选值对象。</strong></dd>
+
+  <dt><strong>聚合 (Aggregate)</strong></dt>
+  <dd>一致性边界:一组相关对象的集合,<strong>聚合根 (Aggregate Root)</strong> 是唯一入口。聚合内保证事务一致性;跨聚合只按 ID 引用、用领域事件实现最终一致性。<strong>聚合要小。</strong></dd>
+
+  <dt><strong>仓储 (Repository)</strong></dt>
+  <dd>负责聚合的持久化与检索,让领域层不依赖数据库技术。面向聚合根操作,类似集合的接口。不是每个实体一个仓储,而是每个聚合一个。</dd>
+
+  <dt><strong>领域服务 (Domain Service)</strong></dt>
+  <dd>无状态对象,承载<strong>跨多个实体/聚合</strong>、不属于任何单一对象的业务逻辑。应用服务(Application Service)编排用例、管事务,与领域服务不同——领域服务装业务规则,应用服务不含业务逻辑。</dd>
+
+  <dt><strong>领域事件 (Domain Event)</strong></dt>
+  <dd>领域中有意义的变化("订单已取消",而不是"一条记录被更新")。聚合状态变化后发布,是跨聚合协作的主要机制,配合最终一致性使用。</dd>
+
+  <dt><strong>工厂 (Factory)</strong></dt>
+  <dd>封装复杂创建逻辑的模式,避免构造函数塞入太多规则。聚合根通常通过工厂创建,保证创建时的不变式。</dd>
+
+  <dt><strong>模块 (Module)</strong></dt>
+  <dd>组织模型元素的分组方式,对应代码的包/命名空间,帮助控制复杂性。</dd>
+</dl>
+
+<h2>反模式与关键概念</h2>
+
+<dl>
+  <dt><strong>贫血模型 (Anemic Domain Model)</strong></dt>
+  <dd>实体只有 getter/setter,业务规则全在 Service 层。DDD 的头号反模式,违背"规则在模型内"的初衷。Martin Fowler 有专门文章论述。</dd>
+
+  <dt><strong>领域模型 (Domain Model)</strong></dt>
+  <dd>业务规则与结构在代码中的可执行表达。不是数据类图,而是<strong>知识压缩进代码</strong>。</dd>
+
+  <dt><strong>模型演化</strong></dt>
+  <dd>DDD 模型应在软件生命周期中持续演化(Fowler 强调),不是一次性 up-front 设计。</dd>
+
+  <dt><strong>最终一致性 (Eventual Consistency)</strong></dt>
+  <dd>跨聚合/跨服务的业务过程,不要求单个事务内同步一致,而通过领域事件异步收敛。聚合边界内才是强一致。</dd>
+
+  <dt><strong>身份 (Identity)</strong></dt>
+  <dd>实体的唯一凭证。选择要有意为之:自然键(订单号,有业务含义) vs 代理键(GUID,避免外部耦合)。</dd>
+</dl>
+
+<h2>学习路径速览</h2>
+
+<table>
+  <tr><th>阶段</th><th>内容</th><th>对应课程</th></tr>
+  <tr><td>全景</td><td>DDD 是什么、两大支柱</td><td><a href="../lessons/0001-ddd-overview.html">第 1 课</a></td></tr>
+  <tr><td>战术</td><td>实体、值对象</td><td><a href="../lessons/0002-entities-and-value-objects.html">第 2 课</a></td></tr>
+  <tr><td>战术</td><td>聚合、仓储、领域服务、领域事件</td><td>后续课程</td></tr>
+  <tr><td>战略</td><td>限界上下文、子域、上下文映射</td><td>后续课程</td></tr>
+</table>
+
+<hr>
+<p class="citation">📖 本表依据:Eric Evans 《Domain-Driven Design》(原典);Martin Fowler bliki;Microsoft Azure Architecture Center, "Use Tactical DDD to Design Microservices"。术语定义以英文原典为准,中文译名为课程统一选择。</p>
+
+</body>
+</html>

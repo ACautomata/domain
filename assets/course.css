@@ -1,0 +1,209 @@
+/* ============================================================
+   DDD 课程共享样式表 (assets/course.css)
+   所有课程统一引用。设计目标:干净、可读、Tufte 风格,
+   打印友好(浅色背景、无阴影)。
+   ============================================================ */
+
+:root {
+  --ink: #1a1a1a;
+  --ink-soft: #555;
+  --accent: #8b3a3a;        /* 深红——DDD 用 "红" 强调领域 */
+  --accent-soft: #f4e9e9;
+  --paper: #fdfdf6;
+  --line: #d9d4c5;
+  --code-bg: #f3f1e8;
+  --correct: #2e7d32;
+  --wrong: #b3261e;
+}
+
+* { box-sizing: border-box; }
+
+html { font-size: 17px; }
+
+body {
+  font-family: "Georgia", "Songti SC", "Noto Serif SC", "SimSun", serif;
+  background: var(--paper);
+  color: var(--ink);
+  line-height: 1.75;
+  max-width: 46rem;
+  margin: 0 auto;
+  padding: 3rem 1.5rem 5rem;
+}
+
+/* ---------- 排版 ---------- */
+h1, h2, h3 { line-height: 1.3; }
+
+h1 {
+  font-size: 2rem;
+  border-bottom: 2px solid var(--accent);
+  padding-bottom: .4rem;
+  margin-bottom: .2rem;
+}
+
+.subtitle {
+  color: var(--ink-soft);
+  font-style: italic;
+  margin-top: 0;
+  margin-bottom: 2rem;
+}
+
+h2 {
+  font-size: 1.35rem;
+  margin-top: 2.8rem;
+  color: var(--accent);
+}
+
+h3 { font-size: 1.1rem; margin-top: 1.8rem; }
+
+a { color: var(--accent); }
+
+strong { font-weight: bold; }
+
+.mission-note {
+  background: var(--accent-soft);
+  border-left: 4px solid var(--accent);
+  padding: .6rem 1rem;
+  font-size: .92rem;
+}
+
+/* ---------- 代码 ---------- */
+pre {
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: .9rem 1.1rem;
+  overflow-x: auto;
+  font-size: .86rem;
+}
+
+code {
+  font-family: "SF Mono", Menlo, Consolas, monospace;
+  background: var(--code-bg);
+  padding: .1em .35em;
+  border-radius: 3px;
+  font-size: .88em;
+}
+
+pre code { background: none; padding: 0; }
+
+/* ---------- 引用 / 说明框 ---------- */
+blockquote {
+  margin: 1.2rem 0;
+  padding: .4rem 1.2rem;
+  border-left: 3px solid var(--line);
+  color: var(--ink-soft);
+  font-style: italic;
+}
+
+.citation { font-size: .85rem; color: var(--ink-soft); }
+
+/* ---------- 测验 ---------- */
+.quiz {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 1.2rem 1.4rem;
+  margin: 1.8rem 0;
+}
+
+.quiz h3 { margin-top: 0; }
+
+.quiz .options {
+  display: grid;
+  gap: .5rem;
+  margin: .8rem 0;
+}
+
+.quiz button.option {
+  text-align: left;
+  font: inherit;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: .55rem .9rem;
+  cursor: pointer;
+}
+
+.quiz button.option:hover:not(:disabled) { border-color: var(--accent); }
+
+.quiz button.option:disabled { cursor: default; }
+
+.quiz button.option.correct {
+  border-color: var(--correct);
+  background: #e8f3e8;
+}
+
+.quiz button.option.wrong {
+  border-color: var(--wrong);
+  background: #fbeae8;
+}
+
+.quiz .feedback {
+  min-height: 2.4rem;
+  margin-top: .4rem;
+  font-size: .92rem;
+}
+
+.quiz .feedback .ok { color: var(--correct); font-weight: bold; }
+.quiz .feedback .bad { color: var(--wrong); font-weight: bold; }
+
+.quiz .source { font-size: .8rem; color: var(--ink-soft); margin-top: .6rem; }
+
+/* ---------- 练习(交互式小任务) ---------- */
+.exercise {
+  border: 1px dashed var(--accent);
+  border-radius: 6px;
+  padding: 1.2rem 1.4rem;
+  margin: 1.8rem 0;
+  background: #fffdf5;
+}
+
+.exercise h3 { margin-top: 0; }
+
+.exercise .answer-area {
+  display: grid;
+  gap: .5rem;
+  margin: .8rem 0;
+}
+
+.exercise input[type="text"] {
+  font: inherit;
+  padding: .45rem .7rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--paper);
+}
+
+.exercise .btn {
+  font: inherit;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: #fff;
+  border-radius: 4px;
+  padding: .45rem 1.2rem;
+  cursor: pointer;
+}
+
+.exercise .btn:hover { opacity: .9; }
+
+.exercise .feedback { min-height: 2.4rem; font-size: .92rem; }
+.exercise .feedback .ok { color: var(--correct); font-weight: bold; }
+.exercise .feedback .bad { color: var(--wrong); font-weight: bold; }
+
+/* ---------- 下一步 / 导航 ---------- */
+.next {
+  margin-top: 3rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+  font-size: .95rem;
+}
+
+/* ---------- 表格 ---------- */
+table { border-collapse: collapse; width: 100%; font-size: .92rem; }
+th, td { border: 1px solid var(--line); padding: .45rem .7rem; text-align: left; }
+th { background: var(--code-bg); }
+
+/* ---------- 打印 ---------- */
+@media print {
+  body { max-width: 100%; padding: 1rem; }
+  .quiz button.option { border-width: 1.5px; }
+}
