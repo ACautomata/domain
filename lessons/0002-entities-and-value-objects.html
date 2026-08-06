@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 2 课:实体与值对象 — 领域建模的第一块砖</title>
+<link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+
+<h1>第 2 课:实体与值对象</h1>
+<p class="subtitle">领域建模的第一块砖 · Evans 分类的核心二分类</p>
+
+<div class="mission-note">
+🎯 <strong>与你的目标的关系:</strong>要在 Java/Spring 项目里建模,你每天都要回答同一个问题:"这个概念该建模成实体还是值对象?" 本课给你一个可靠判断标准,并附一个可交互的判断练习。
+</div>
+
+<p><a href="0001-ddd-overview.html">← 第 1 课</a>讲到 DDD 的两大支柱。本课进入<strong>战术设计</strong>的第一个(也是最基础)的模式:把领域对象分为<strong>实体</strong>与<strong>值对象</strong>。这两个词(Entity / Value Object)是 Evans 分类的核心,Martin Fowler 称之为"对象思考的一个关键补充"。</p>
+
+<h2>1. 实体 (Entity)</h2>
+
+<p><strong>实体是有"身份"(identity)的对象,身份在时间上持续存在。</strong>两个实体即使属性完全相同,只要身份不同,就是两个不同的东西。</p>
+
+<p>微软 Azure 架构中心的定义值得精读:</p>
+
+<blockquote>
+"An entity is an object that has a unique identity that persists over time. For example, in a banking application, customers and accounts are entities. … Two entity instances that share the same identity represent the same domain concept, even if their attributes differ at a given point in time. For instance, a person's name or address might change, but they remain the same individual. Conversely, two instances that have identical attributes but different identities are distinct entities."
+</blockquote>
+<p class="citation">— Microsoft Azure Architecture Center, "Use Tactical DDD to Design Microservices"</p>
+
+<p>拆成两个判断要点:</p>
+<ul>
+  <li><strong>身份唯一性</strong>:有 id,且 id 是"我是我"的凭证。</li>
+  <li><strong>身份持久性</strong>:属性可以变(改名、换地址),身份不变。</li>
+</ul>
+
+<p>银行示例:客户、账户是实体。两个"王小明,男,1990 年生"是同一个人吗?<strong>不是</strong>——因为他们有各自的身份证号。反之,王小明改名叫王大明,还是同一个人。</p>
+
+<h3>身份选择要有意为之</h3>
+
+<blockquote>
+"Choose your identity strategy intentionally. Natural keys, like an order number or a government-issued ID, convey business meaning and are recognized across systems. Surrogate keys, like GUIDs, lack business meaning but avoid coupling to external systems."
+</blockquote>
+<p class="citation">— Microsoft Azure Architecture Center, 同上</p>
+
+<p>自然键(业务上存在的编号,如订单号)有业务含义、跨系统可识别;代理键(GUID/UUID)无业务含义,但避免与外部系统耦合。微服务架构里,身份会跨上下文被引用,所以<strong>必须稳定、有意义</strong>。</p>
+
+<h2>2. 值对象 (Value Object)</h2>
+
+<p><strong>值对象没有身份,它只由属性的值定义。</strong>两个值对象属性值相同,就可以互换。</p>
+
+<blockquote>
+"A value object has no identity. It's defined only by the values of its attributes. Two value objects that have the same attribute values are interchangeable. Common examples include colors, dates and times, currency amounts, and measurements."
+</blockquote>
+<p class="citation">— Microsoft Azure Architecture Center, 同上</p>
+
+<h3>值对象的两条铁律</h3>
+<ol>
+  <li><strong>不可变 (Immutable)</strong>:要"更新"一个值对象,不是改它,而是创建新实例替换旧的。
+    <blockquote>"Value objects are immutable. To update a value object, you create a new instance to replace the old instance."</blockquote>
+  </li>
+  <li><strong>可包含业务逻辑,但无副作用</strong>:方法不能修改自身状态,只能返回新值对象。
+    <blockquote>"Value objects can include methods that encapsulate domain logic, but those methods shouldn't produce side effects. They return new value objects instead."</blockquote>
+  </li>
+</ol>
+
+<p class="citation">— 两条铁律出处:Microsoft Azure Architecture Center, 同上。</p>
+
+<p>示例:颜色、日期时间、货币金额、度量。两个 RGB(255,0,0) 是完全相同的红色,没有"第一个红色"和"第二个红色"之分。</p>
+
+<h2>3. 判断准则:能当值对象就当值对象</h2>
+
+<p>Azure 架构中心给了明确建议:</p>
+
+<blockquote>
+"Prefer value objects as your default modeling choice. Only promote a concept to an entity when you need to track its identity over time."
+</blockquote>
+<p class="citation">— Microsoft Azure Architecture Center, 同上</p>
+
+<p><strong>默认先做值对象,除非需要追踪"身份随时间变化",才升级为实体。</strong>反直觉的是:实体才是"昂贵"的建模选择——因为它要管身份、要管生命周期。</p>
+
+<p>经典案例——地址:</p>
+<ul>
+  <li>通常:两个"北京市朝阳区 ×× 路 1 号"完全等价,是值对象。</li>
+  <li>特殊:如果领域要求追踪"某一特定地址记录随时间的变化"(如审计),才升级为实体。</li>
+</ul>
+
+<h2>4. 贫血模型反模式:实体必须封装行为</h2>
+
+<p>实体不是数据袋子。Azure 架构中心点名了 DDD 最大的反模式:</p>
+
+<blockquote>
+"Entities should encapsulate behavior, not only carry data. When business logic lives outside the entity in service classes, you create an anemic domain model. That antipattern undermines the benefit of DDD, which is to express business rules inside the domain model. Put validation, state transitions, and business rules inside the entity."
+</blockquote>
+<p class="citation">— Microsoft Azure Architecture Center, 同上</p>
+
+<p>关键术语:<strong>贫血模型 (Anemic Domain Model)</strong> —— 实体只有 getter/setter,业务规则全在 Service 层。DDD 的初衷(把业务规则表达在领域模型里)就落空了。</p>
+
+<p>对比(Java 示例):</p>
+
+<pre><code>// ❌ 贫血:规则在外层 Service,实体只是数据
+public class Order {
+    private OrderStatus status;
+    public OrderStatus getStatus() { return status; }
+    public void setStatus(OrderStatus status) { this.status = status; }
+}
+
+public class OrderService {
+    public void cancel(Order order) {
+        if (order.getStatus() == OrderStatus.SHIPPED)
+            throw new IllegalStateException("已发货不能取消");
+        order.setStatus(OrderStatus.CANCELLED);  // 规则散落在 service
+    }
+}
+
+// ✅ 富模型:规则封装在实体里,外部只能触发行为
+public class Order {
+    private OrderStatus status;
+
+    public void cancel() {
+        if (status == OrderStatus.SHIPPED)
+            throw new IllegalStateException("已发货不能取消");
+        this.status = OrderStatus.CANCELLED;
+    }
+}</code></pre>
+
+<p class="citation">— 反模式概念另见 Martin Fowler, "AnemicDomainModel"(martinfowler.com/bliki/AnemicDomainModel.html)。</p>
+
+<h2>5. 值对象在 Java 中的实现要点</h2>
+
+<p>用 Java 写值对象,核对这张清单:</p>
+<ul>
+  <li>字段 <code>final</code>,构造时全部赋值</li>
+  <li>无 setter</li>
+  <li>重写 <code>equals()</code>/<code>hashCode()</code> —— 基于属性值</li>
+  <li>重写 <code>toString()</code></li>
+  <li>纯函数式方法(不修改自身)</li>
+</ul>
+
+<pre><code>public final class Money {
+    private final BigDecimal amount;   // 用 BigDecimal,不用 double!
+    private final Currency currency;
+
+    public Money(BigDecimal amount, Currency currency) {
+        this.amount = amount;
+        this.currency = currency;
+    }
+
+    public Money add(Money other) {
+        if (!this.currency.equals(other.currency))
+            throw new IllegalArgumentException("货币不一致");
+        return new Money(this.amount.add(other.amount), this.currency);  // 返回新对象
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof Money)) return false;
+        Money m = (Money) o;
+        return amount.equals(m.amount) && currency.equals(m.currency);
+    }
+    @Override
+    public int hashCode() { return Objects.hash(amount, currency); }
+}</code></pre>
+
+<h2>6. 总结:一张判断表</h2>
+
+<table>
+  <tr><th></th><th>实体 (Entity)</th><th>值对象 (Value Object)</th></tr>
+  <tr><td>有身份?</td><td>✅ 唯一且随时间持续</td><td>❌ 没有</td></tr>
+  <tr><td>可修改?</td><td>✅ 可变,身份不变</td><td>❌ 不可变,更新=新建替换</td></tr>
+  <tr><td>相等判定</td><td>按身份 (id)</td><td>按属性值</td></tr>
+  <tr><td>典型例子</td><td>客户、账户、订单</td><td>金额、地址、颜色、时间</td></tr>
+  <tr><td>建模默认选择</td><td>谨慎(有身份才用)</td><td><strong>优先(默认选择)</strong></td></tr>
+</table>
+
+<div id="quiz-container"></div>
+
+<div id="exercise-container"></div>
+
+<h2>7. 课后建议</h2>
+
+<p><strong>推荐阅读(primary source):</strong><a href="https://learn.microsoft.com/en-us/azure/architecture/microservices/model/tactical-domain-driven-design">Microsoft Learn: Use Tactical DDD to Design Microservices</a> —— 读 "Entities" 和 "Value objects" 两节原文(本课引用都出自这里)。</p>
+
+<p>如果读英文吃力,可先读中文版:<a href="https://learn.microsoft.com/zh-cn/azure/architecture/microservices/model/tactical-domain-driven-design">Microsoft Learn 中文版</a>。</p>
+
+<p><strong>动手任务(本课作业):</strong>打开你当前项目,找出 3 个你建模为实体的类,按本课准则重新判断——有没有本该是值对象的?把它们在代码里改成值对象(不可变 + 值相等)。</p>
+
+<div class="next">
+↗ 下一课预告:<a href="0001-ddd-overview.html">聚合 (Aggregate)——一致性边界</a>(将在第 3 课展开)<br>
+📚 <a href="../reference/glossary.html">词汇表</a> · <a href="../RESOURCES.md">资源列表</a>
+</div>
+
+<hr>
+<p class="citation">📖 本课依据:Microsoft Azure Architecture Center, "Use Tactical DDD to Design Microservices"(已核实);Martin Fowler, "AnemicDomainModel"。本课是学习过程的一部分——<strong>有任何不清楚的地方,随时问我。</strong></p>
+
+<script src="../assets/quiz.js"></script>
+<script>
+makeQuiz(document.getElementById("quiz-container"), [
+  {
+    q: "下列哪个概念最适合建模为值对象?",
+    options: [
+      "银行账户",
+      "订单",
+      "配送地址",
+      "客户"
+    ],
+    answer: 2,
+    explain: "配送地址由属性值定义,两个相同的地址可互换。银行账户、订单、客户都需要身份随时间追踪,是实体。",
+    source: "Azure Architecture Center: Value objects"
+  },
+  {
+    q: "值对象的两个铁律是?",
+    options: [
+      "可变 + 有身份",
+      "不可变 + 无身份",
+      "可变 + 无身份",
+      "不可变 + 有身份"
+    ],
+    answer: 1,
+    explain: "值对象无身份,由属性值定义;不可变,更新时创建新实例替换。",
+    source: "Azure Architecture Center: Value objects"
+  },
+  {
+    q: "下列哪段代码是 DDD 的贫血模型反模式?",
+    options: [
+      "实体类只有 getter/setter,业务规则在 Service",
+      "实体类封装业务规则,Service 只做编排",
+      "实体用枚举表达状态机",
+      "值对象是不可变的"
+    ],
+    answer: 0,
+    explain: "贫血模型 = 实体只是数据袋子,业务逻辑全在外层 Service。DDD 要求规则封装在实体里。",
+    source: "Azure Architecture Center: Entities; Fowler, AnemicDomainModel"
+  }
+]);
+
+makeExercise(document.getElementById("exercise-container"), {
+  title: "实体还是值对象?",
+  prompt: "下面每个概念,判断是「实体」还是「值对象」。输入 e(实体)或 v(值对象),多个答案用空格分隔。\n\n1. 订单号(字符串)  2. 订单(完整对象)  3. 金额 5.00 美元  4. 员工工号  5. 商品的图片 URL",
+  placeholder: "例如:e v v e v",
+  check: (ans) => {
+    const map = { e: "实体", v: "值对象" };
+    const got = ans.toLowerCase().split(/[\s,，]+/).filter(Boolean);
+    const expect = ["v", "e", "v", "e", "v"];  // 订单号=值,订单=实体,金额=值,工号=实体,图片URL=值
+    if (got.length !== expect.length) {
+      return { ok: false, message: `需要回答 ${expect.length} 个,你回答了 ${got.length} 个。` };
+    }
+    const bad = [];
+    got.forEach((g, i) => {
+      if (!map[g]) bad.push(`第 ${i + 1} 个答案无效`);
+      else if (g !== expect[i]) bad.push(`第 ${i + 1} 个(${map[g]})不对,应该是「${map[expect[i]]}」`);
+    });
+    if (bad.length) return { ok: false, message: bad.join("; ") + "。 提示:身份随时间被追踪的是实体,由值定义可互换的是值对象。" };
+    return { ok: true, message: "全部正确!订单号、金额、图片 URL 都是值对象(可互换、无身份);订单和员工工号标识具体对象,是实体。" };
+  }
+});
+</script>
+</body>
+</html>
