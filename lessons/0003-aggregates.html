@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 3 课:聚合 — 一致性边界</title>
+<link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+
+<h1>第 3 课:聚合 (Aggregate)——一致性边界</h1>
+<p class="subtitle">领域建模的心脏 · 事务不变式与聚合根</p>
+
+<div class="mission-note">
+🎯 <strong>与你的目标的关系:</strong>聚合边界直接决定了你的 Java/Spring 项目里"一次事务该改什么、不该改什么"。划对了,锁竞争小、模型清晰;划错了,要么抢锁、要么数据不一致。本课给你<strong>三条可执行的规则</strong>,并配一个判断练习。
+</div>
+
+<p><a href="0002-entities-and-value-objects.html">← 第 2 课</a>讲清了实体与值对象。但你立刻会遇到下一个问题:"订单里有订单项,订单项又关联商品,商品又有供应商……这一大坨,哪些必须一起改、哪些可以分开?"——<strong>聚合就是回答这个问题的概念。</strong>它是战术设计里最关键、也最容易建模错的一块。</p>
+
+<h2>1. 聚合是什么:一致性边界</h2>
+
+<p>微软 Azure 架构中心的定义,值得逐字读:</p>
+
+<blockquote>
+"An aggregate defines a consistency boundary around one or more entities. Exactly one entity in an aggregate is the root. Lookup is done by using the root entity's identifier. Any other entities in the aggregate are children of the root, and are referenced by following pointers from the root."
+</blockquote>
+<p class="citation">— Microsoft Azure Architecture Center, "Use Tactical DDD to Design Microservices"</p>
+
+<p>三个关键词:</p>
+<ul>
+  <li><strong>consistency boundary(一致性边界)</strong> —— 聚合的本质不是"一组对象",而是"一个必须保持一致的范围"。</li>
+  <li><strong>one root(唯一根)</strong> —— 每个聚合恰好有一个<strong>聚合根 (Aggregate Root)</strong>,它是这个聚合的唯一代表。</li>
+  <li><strong>lookup by root id(按根的 id 查找)</strong> —— 外部世界只能通过聚合根的 id 找到这个聚合,内部子对象只能从根"顺指针"到达。</li>
+</ul>
+
+<p>Azure 还点出一个容易被忽略的事实:</p>
+<blockquote>
+"An aggregate can consist of a single entity without child entities. What makes it an aggregate is the transactional boundary."
+</blockquote>
+<p class="citation">— Microsoft Azure Architecture Center, 同上</p>
+<p>也就是说:<strong>让一个实体成为聚合的,是"它划出了一致性边界",而不是"它有没有子对象"。一个光杆根实体,照样是一个聚合。</strong></p>
+
+<h2>2. 为什么需要这个边界:不变式 (invariants)</h2>
+
+<p>聚合要保护的,是业务上的<strong>不变式</strong>——"无论怎么操作,这条规则都必须成立"。比如:</p>
+<ul>
+  <li>"订单总金额 = 各订单项金额之和"</li>
+  <li>"库存不能为负"</li>
+  <li>"已取消的订单不能再发货"</li>
+</ul>
+
+<p>为什么不能让数据库事务去管一切?Azure 解释得很清楚:</p>
+<blockquote>
+"In a distributed application, that approach doesn't work across boundaries. A single business transaction might span multiple data stores, run for a long time, or involve non-Microsoft services. The application must enforce the invariants that the domain, not the data layer, requires. Aggregates model that responsibility."
+</blockquote>
+<p class="citation">— Microsoft Azure Architecture Center, 同上</p>
+
+<p>翻译成大白话:<strong>不变式是"领域规则",不是"数据库规则"。</strong>把不变式表达在聚合里(而不是散落在各个 Service 或依赖数据库外键),是 DDD 的核心主张。聚合的边界,就是"这一次事务里必须保证一致"的范围。</p>
+
+<h2>3. 聚合根:唯一入口</h2>
+
+<p>聚合根是这个聚合的<strong>唯一入口和代言人</strong>,它承担两件事:</p>
+<ol>
+  <li><strong>守门</strong>:外部代码只能持有聚合根的引用;要改聚合内部任何对象,必须经过根。<strong>绝不能</strong>从外部直接拿到一个子实体去改它。</li>
+  <li><strong>封装不变式</strong>:所有会触碰不变式的操作(校验、状态流转、业务规则)都写成聚合根上的方法——延续第 2 课"拒绝贫血模型"的原则,只不过现在范围扩大到一个聚合。</li>
+</ol>
+
+<h2>4. 一个具体例子:配送 (Delivery) 聚合</h2>
+
+<p>用 Azure 文档里的无人机配送示例。识别出的实体有 <code>Delivery</code>、<code>Package</code>、<code>Drone</code>、<code>Account</code>、<code>Confirmation</code>、<code>Notification</code>、<code>Tag</code>。哪些进同一个聚合?</p>
+
+<blockquote>
+"Aggregates like Delivery, Package, Drone, and Account each define their own transactional consistency boundaries. Each aggregate has its own independent life cycle… The Confirmation and Notification entities function as child entities of Delivery entities because they don't exist independently. The Tag entities function as child entities of Package entities for the same reason."
+</blockquote>
+<p class="citation">— Microsoft Azure Architecture Center, 同上</p>
+
+<p>于是划分清晰了:</p>
+<table>
+  <tr><th>聚合(根)</th><th>内部的子对象</th><th>跨聚合引用(按 ID)</th></tr>
+  <tr><td><strong>Delivery</strong></td><td>Confirmation、Notification(不能脱离 Delivery 独立存在)</td><td>DroneId、PackageId、AccountId</td></tr>
+  <tr><td><strong>Package</strong></td><td>Tag(包裹上的标签)</td><td>—</td></tr>
+  <tr><td><strong>Drone</strong></td><td>—(光杆根也是合法聚合)</td><td>—</td></tr>
+  <tr><td><strong>Account</strong></td><td>—</td><td>—</td></tr>
+</table>
+
+<p>判据是<strong>生命周期与不变式</strong>:Confirmation 脱离 Delivery 没有意义、它的存在只服务于某次配送 → 它是 Delivery 的子实体。而 Drone 有自己独立的生命周期(维修、调度)和不一致式 → 它是<strong>另一个聚合</strong>,Delivery 只保存它的 <code>droneId</code>。</p>
+
+<h2>5. 三条设计规则</h2>
+
+<p>Azure 把聚合设计浓缩成三条规则——<strong>这是本课最该背下来的部分</strong>:</p>
+
+<h3>规则一:聚合要小 (Design small aggregates)</h3>
+<blockquote>
+"Design small aggregates. Include only the data that must remain consistent within a single transaction. … When you combine them, you force unrelated updates to compete for the same locks."
+</blockquote>
+<p>只把"必须在同一次事务里一起改"的对象收进一个聚合。把无关的东西塞进来,会让本来互不相关的更新<strong>抢同一把锁</strong>——并发性能直接崩。</p>
+
+<h3>规则二:按 ID 引用其他聚合 (Reference other aggregates by identity only)</h3>
+<blockquote>
+"Reference other aggregates by identity only. The Delivery aggregate stores a DroneId and a PackageId, not direct references to those objects. This decoupling maps directly to microservice boundaries."
+</blockquote>
+<p>聚合 A 引用聚合 B,只存 B 的根 id,<strong>不要持有 B 的对象引用</strong>。这条解耦,恰好就是<strong>微服务边界</strong>——每个聚合可以独立成一个服务。</p>
+
+<h3>规则三:跨聚合用领域事件实现最终一致性 (Use eventual consistency across aggregates)</h3>
+<blockquote>
+"Use eventual consistency across aggregates. When a business process spans multiple aggregates, use domain events rather than a single transaction. When a delivery completes, the Delivery aggregate raises a DeliveryCompleted event that other services react to asynchronously."
+</blockquote>
+<p>一个业务过程跨多个聚合时,<strong>别想用一个超大事务锁住它们</strong>。让每个聚合在自己的事务里改自己,改完<strong>发布领域事件</strong>,别的聚合异步响应——这就是<strong>最终一致性</strong>。<a href="#preview">领域事件的"怎么用"</a>会在第 4 课展开。</p>
+
+<p>一句话记忆:<strong>小聚合 + 按 ID 引用 + 事件解耦。</strong></p>
+
+<h2>6. 在 Java 中:聚合根封装不变式</h2>
+
+<pre><code>// ✅ Delivery 聚合根:封装不变式 + 按 ID 引用其他聚合 + 改完发事件
+public class Delivery {
+    private DeliveryId id;
+    private DroneId droneId;       // 规则二:只存 ID,不持有 Drone 对象
+    private PackageId packageId;   // 规则二:同上
+    private DeliveryStatus status;
+    private List&lt;Confirmation&gt; confirmations = new ArrayList&lt;&gt;();  // 子实体,生命周期属于 Delivery
+
+    // 聚合根上的方法 = 触碰不变式的唯一入口(外部不能绕过)
+    public void cancel() {
+        if (status == DeliveryStatus.PICKED_UP)
+            throw new IllegalStateException("已取件的配送不能取消");   // 不变式
+        this.status = DeliveryStatus.CANCELLED;
+        events.add(new DeliveryCancelled(id));                         // 规则三:改完发领域事件
+    }
+
+    // 子实体只能通过聚合根修改——外部拿不到 Confirmation 的可变引用
+    public void addConfirmation(Confirmation c) {
+        if (status != DeliveryStatus.COMPLETED)
+            throw new IllegalStateException("配送未完成,不能确认");
+        confirmations.add(c);
+    }
+}</code></pre>
+
+<p>对比反模式——把独立聚合塞进来,这是初学者最常犯的错:</p>
+
+<pre><code>// ❌ 大聚合反模式:把有独立生命周期的聚合当成子对象塞进来
+public class Delivery {
+    private Drone drone;       // 错!Drone 是独立聚合,不该持有其对象
+    private Account account;   // 错!改 Account 会和改 Delivery 抢同一把锁
+    // …结果:任何对账户的修改都被配送事务阻塞,并发性崩塌
+}</code></pre>
+
+<div id="quiz-container"></div>
+
+<div id="exercise-container"></div>
+
+<h2 id="preview">7. 课后建议</h2>
+
+<p><strong>推荐阅读 (primary source):</strong><a href="https://learn.microsoft.com/en-us/azure/architecture/microservices/model/tactical-domain-driven-design">Microsoft Learn: Use Tactical DDD to Design Microservices</a> —— 重读 "Aggregates" 一节原文(本课所有引用都出自这里)。中文版:<a href="https://learn.microsoft.com/zh-cn/azure/architecture/microservices/model/tactical-domain-driven-design">Microsoft Learn 中文版</a>。</p>
+
+<p><strong>进阶阅读:</strong><a href="https://www.dddcommunity.org/library/vernon_2011/">Vaughn Vernon, "Effective Aggregate Design"</a> —— 聚合设计三篇经典论文,正是本课三条规则的深度展开(为何聚合要小、如何用不变式划界、按 ID 引用的好处)。读第一篇即可获得巨大收获。</p>
+
+<p><strong>动手任务(本课作业):</strong>打开你当前项目,挑一个"大实体"(比如一个 Order 里直接持有 User、Product 的完整对象)。问自己:<em>"User 的修改必须和 Order 在同一事务里吗?"</em> 如果不必,就把它改成按 ID 引用(<code>userId</code>),看看你的模型和事务边界会发生什么变化。</p>
+
+<div class="next">
+↗ 下一课预告:<strong>领域事件 + 仓储 (Repository)</strong>——把"跨聚合用事件解耦"和"每个聚合一个仓储"落地到 Java/Spring<br>
+📚 <a href="../reference/glossary.html">词汇表</a> · <a href="../RESOURCES.md">资源列表</a>
+</div>
+
+<hr>
+<p class="citation">📖 本课依据:Microsoft Azure Architecture Center, "Use Tactical DDD to Design Microservices" 的 <em>Aggregates</em> 章节(已逐字核实引用);Vaughn Vernon, "Effective Aggregate Design"(dddcommunity.org)。本课是学习过程的一部分——<strong>有任何不清楚的地方,随时问我。</strong></p>
+
+<script src="../assets/quiz.js"></script>
+<script>
+makeQuiz(document.getElementById("quiz-container"), [
+  {
+    q: "聚合 (Aggregate) 的本质是什么?",
+    options: [
+      "事务一致性的边界",
+      "类的继承层次结构",
+      "数据库表的外键关系",
+      "微服务的部署单元"
+    ],
+    answer: 0,
+    explain: "Azure:'An aggregate defines a consistency boundary.' 让一个东西成为聚合的,是它划出了事务一致性的边界,不是它包含几个对象。",
+    source: "Azure Architecture Center: Aggregates"
+  },
+  {
+    q: "关于聚合根 (Aggregate Root),正确的是?",
+    options: [
+      "聚合内每个对象都能被外部直接引用",
+      "它是外部访问聚合的唯一入口",
+      "它必须是一个值对象",
+      "它只承载数据,不含业务规则"
+    ],
+    answer: 1,
+    explain: "聚合根是守门人:外部只能通过根的 id 找到聚合,内部子对象只能从根顺指针到达;不变式也封装在根上(否则就是贫血模型)。",
+    source: "Azure Architecture Center: Aggregates"
+  },
+  {
+    q: "一个聚合引用另一个聚合时,正确做法是?",
+    options: [
+      "持有对方聚合的完整对象引用",
+      "只持有对方聚合根的 ID",
+      "用外键直接关联两张数据库表",
+      "把两个聚合成一个大聚合"
+    ],
+    answer: 1,
+    explain: "规则二:'Reference other aggregates by identity only.' Delivery 只存 DroneId/PackageId,不持有对象——这种解耦正好映射到微服务边界。",
+    source: "Azure Architecture Center: Aggregates"
+  },
+  {
+    q: "一个业务过程跨多个聚合,如何保证一致性?",
+    options: [
+      "开一个锁住所有聚合的大事务",
+      "用领域事件实现最终一致性",
+      "把它们合并成单个超大聚合",
+      "不保证,接受数据错乱"
+    ],
+    answer: 1,
+    explain: "规则三:'Use eventual consistency across aggregates.' 每个聚合在自己的事务里改自己,改完发领域事件,别的聚合异步响应。大事务在分布式下不可行。",
+    source: "Azure Architecture Center: Aggregates"
+  }
+]);
+
+makeExercise(document.getElementById("exercise-container"), {
+  title: "同一聚合,还是按 ID 引用?",
+  prompt: "电商「订单 Order」聚合。下列每个概念,判断应作为订单聚合的内部对象(s = 同一聚合 Same),还是独立的外部聚合、按 ID 引用(r = reference)。输入 s 或 r,空格分隔。\n\n1. 订单项 OrderItem(订单里的一行商品)\n2. 收货地址 DeliveryAddress\n3. 客户 Customer\n4. 商品 Product\n5. 优惠券 Coupon",
+  placeholder: "例如:s s r r r",
+  check: (ans) => {
+    const map = { s: "同一聚合", r: "按 ID 引用" };
+    const got = ans.toLowerCase().split(/[\s,，]+/).filter(Boolean);
+    const expect = ["s", "s", "r", "r", "r"];  // OrderItem=子实体,Address=值对象,Customer/Product/Coupon=独立聚合
+    if (got.length !== expect.length) {
+      return { ok: false, message: `需要回答 ${expect.length} 个,你回答了 ${got.length} 个。` };
+    }
+    const bad = [];
+    got.forEach((g, i) => {
+      if (!map[g]) bad.push(`第 ${i + 1} 个答案无效(应为 s 或 r)`);
+      else if (g !== expect[i]) bad.push(`第 ${i + 1} 个(${map[g]})不对,应是「${map[expect[i]]}」`);
+    });
+    if (bad.length) return { ok: false, message: bad.join("; ") + "。 提示:看「它能不能脱离订单独立存在、有没有自己的不变式」。" };
+    return { ok: true, message: "全部正确!OrderItem 是子实体(总金额不变式需要它),DeliveryAddress 是值对象(无身份),二者属订单聚合;Customer、Product、Coupon 各有独立生命周期与不变式(信用额度、库存、使用次数),是独立聚合,按 ID 引用。" };
+  }
+});
+</script>
+</body>
+</html>
