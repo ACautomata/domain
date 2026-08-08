@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 4 课:领域事件 — 跨聚合协作的语言</title>
+<link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+
+<h1>第 4 课:领域事件 (Domain Event)——跨聚合协作的语言</h1>
+<p class="subtitle">战术设计 · 让聚合彼此解耦、让系统最终一致</p>
+
+<div class="mission-note">
+🎯 <strong>与你的目标的关系:</strong>第 3 课你立下规则三"跨聚合用领域事件实现最终一致性"。本课把这条规则<strong>落地</strong>:什么才算一个领域事件、怎么给它命名、聚合怎么发布它、别的聚合怎么响应它——全部用 Java/Spring 代码写清楚。这是你把"大事务"拆成"小聚合 + 事件"的关键一步。
+</div>
+
+<p><a href="0003-aggregates.html">← 第 3 课</a>里,聚合 A 引用聚合 B 只存 B 的根 id。可问题来了:Delivery 完成后,Account 怎么知道该开票了?总不能让 Delivery 去调用 Account 的方法——那样它们就<strong>耦合</strong>回去了。领域事件就是解开这个结的钥匙。</p>
+
+<h2>1. 领域事件是什么:领域里"值得记住的变化"</h2>
+
+<p>Martin Fowler 给的定义很短,值得逐字读:</p>
+
+<blockquote>
+"Captures the memory of something interesting which affects the domain."
+</blockquote>
+<p class="citation">— Martin Fowler, "Domain Event"</p>
+
+<p>关键词是 <strong>interesting(有意义的)</strong>。Fowler 接着说:</p>
+
+<blockquote>
+"Things happen. Not all of them are interesting, some may be worth recording but don't provoke a reaction. The most interesting ones cause a reaction."
+</blockquote>
+<p class="citation">— Martin Fowler, "Domain Event"</p>
+
+<p>也就是说:系统里每时每刻都有事发生,但绝大多数不值得成为"事件"。<strong>只有那些会引发反应、对领域有意义的变化,才配叫领域事件。</strong></p>
+
+<h2>2. 判别:什么算领域事件,什么不算</h2>
+
+<p>Azure 架构中心给了一个极好用的判别标准:</p>
+
+<blockquote>
+"Domain events are domain-significant changes. For example, <em>a record was inserted into a table</em> doesn't qualify as a domain event, but <em>a delivery was canceled</em> does."
+</blockquote>
+<p class="citation">— Microsoft Azure Architecture Center, "Use Tactical DDD to Design Microservices"</p>
+
+<p>对照着看:</p>
+<table>
+  <tr><th>❌ 不是领域事件(技术/存储层面)</th><th>✅ 是领域事件(业务层面)</th></tr>
+  <tr><td>一条记录被插入表中</td><td>一次配送被取消了 (DeliveryCancelled)</td></tr>
+  <tr><td>某个字段被更新</td><td>订单已发货 (OrderShipped)</td></tr>
+  <tr><td>数据库事务提交</td><td>支付已到账 (PaymentReceived)</td></tr>
+</table>
+
+<p>一句话判据:<strong>用业务的语言说出来,业务人员听得懂、且会在乎——那才是领域事件。</strong>"记录被插入"业务人员听不懂;"配送被取消"他们立刻知道意味着什么。</p>
+
+<h2>3. 命名:过去式,描述"已经发生的事实"</h2>
+
+<p>领域事件描述的是<strong>已经发生、无法改变的事实</strong>,所以名字一律用<strong>过去式</strong>:<code>DeliveryCompleted</code>、<code>OrderCancelled</code>、<code>PaymentReceived</code>。不要用 <code>CompleteDelivery</code>(那是命令,是"去做")或 <code>DeliveryCompleting</code>(那是"正在做",还没成事实)。</p>
+
+<p>Azure 的无人机配送示例里,设计了两个领域事件,命名全是过去式:</p>
+
+<blockquote>
+"While a drone is in flight, the Drone entity sends DroneStatus events… The Delivery entity sends DeliveryTracking events when the stage of a delivery changes. The DeliveryTracking events include DeliveryCreated, DeliveryRescheduled, DeliveryHeadedToDropoff, and DeliveryCompleted."
+</blockquote>
+<p class="citation">— Microsoft Azure Architecture Center, 同上</p>
+
+<p>注意 Azure 的提醒:这些事件<strong>"represent domain-level occurrences and don't depend on any specific programming language construct"</strong>——领域事件是领域层概念,不是某个框架的注解。代码只是它的载体。</p>
+
+<h2>4. 谁来发、什么时候发:聚合改完状态之后</h2>
+
+<p>规则三说"聚合改完发事件"。Azure 把时机说得很明确:</p>
+
+<blockquote>
+"Aggregates raise domain events after they change state, and these events function as the primary way to coordinate work across aggregate boundaries."
+</blockquote>
+<p class="citation">— Microsoft Azure Architecture Center, 同上</p>
+
+<p>三个要点:</p>
+<ul>
+  <li><strong>聚合根是发布者</strong>——延续第 2、3 课"行为封装在模型内",事件由聚合根在自己的业务方法里、状态变更<strong>之后</strong>收集/发布。</li>
+  <li><strong>先改状态,再发事件</strong>——事件陈述的是"已经改完"的事实,顺序不能反。</li>
+  <li><strong>事件是跨聚合协作的主要机制</strong>——它替代了"直接调用别的聚合"这种耦合做法。</li>
+</ul>
+
+<h2>5. 在 Java 中:聚合根收集事件,事务提交后发布</h2>
+
+<p>事件本身是一个不可变的值对象(回顾<a href="0002-entities-and-value-objects.html">第 2 课</a>),只携带"发生了什么 + 谁 + 关键数据":</p>
+
+<pre><code>// ✅ 领域事件:不可变、过去式命名、携带业务关心的最小数据
+public record DeliveryCompleted(DeliveryId deliveryId, AccountId accountId, Instant occurredAt) {}
+</code></pre>
+
+<p>聚合根在自己的业务方法里,先改状态、再把事件记录下来(注意:这里<strong>只是暂存</strong>,真正发布交给外层,见下):</p>
+
+<pre><code>public class Delivery {
+    private DeliveryId id;
+    private AccountId accountId;    // 规则二:只存 ID
+    private DeliveryStatus status;
+    private final List&lt;Object&gt; domainEvents = new ArrayList&lt;&gt;();
+
+    public void complete() {
+        if (status == DeliveryStatus.CANCELLED)
+            throw new IllegalStateException("已取消的配送不能完成");   // 不变式,先守住
+        this.status = DeliveryStatus.COMPLETED;                         // 1. 先改状态
+        domainEvents.add(new DeliveryCompleted(id, accountId, Instant.now())); // 2. 再记录事件
+    }
+
+    public List&lt;Object&gt; pullDomainEvents() {   // 取出并清空,供外层发布
+        List&lt;Object&gt; events = List.copyOf(domainEvents);
+        domainEvents.clear();
+        return events;
+    }
+}</code></pre>
+
+<p>为什么"先收集、后发布"而不是在 <code>complete()</code> 里直接发?因为<strong>事件的发布应当发生在事务成功提交之后</strong>——否则下游收到了"配送完成"事件,可数据库这边却回滚了,就自相矛盾。这正是下一节的边界。</p>
+
+<h2>6. 关键区分:领域事件 vs 集成事件</h2>
+
+<p>这是初学者最容易混淆、也最关键的一条边界。Azure 讲得很清楚:</p>
+
+<blockquote>
+"Internal domain events stay within a bounded context. The system publishes integration events asynchronously through a message broker after the transaction that originated them commits. For example, when the shipping bounded context completes a delivery, it publishes a DeliveryCompleted integration event that the accounts bounded context consumes to trigger invoices."
+</blockquote>
+<p class="citation">— Microsoft Azure Architecture Center, 同上</p>
+
+<table>
+  <tr><th></th><th>领域事件 (Domain Event)</th><th>集成事件 (Integration Event)</th></tr>
+  <tr><td>作用范围</td><td>限界上下文<strong>内部</strong></td><td><strong>跨</strong>限界上下文 / 微服务</td></tr>
+  <tr><td>传递方式</td><td>进程内,同步发布订阅</td><td>消息代理 (broker),异步</td></tr>
+  <tr><td>发布时机</td><td>聚合状态变更后、本事务内</td><td><strong>事务提交之后</strong></td></tr>
+  <tr><td>典型载体</td><td>Spring <code>ApplicationEventPublisher</code></td><td>Kafka / RabbitMQ 等</td></tr>
+</table>
+
+<p>你的 Spring 项目里,进程内的领域事件用 <code>ApplicationEventPublisher</code> 即可——它就是观察者模式 (Observer) 的实现:聚合是发布者,<code>@EventListener</code> / <code>@TransactionalEventListener</code> 标注的处理器是订阅者,二者互不引用。等需要跨服务时,才把它升级成经消息代理的集成事件。</p>
+
+<pre><code>// ✅ 应用层:事务提交后,把聚合暂存的事件发出去
+@Transactional
+public void completeDelivery(DeliveryId id) {
+    Delivery delivery = deliveryRepository.findById(id).orElseThrow();
+    delivery.complete();                                   // 聚合内改状态 + 收集事件
+    deliveryRepository.save(delivery);
+    delivery.pullDomainEvents().forEach(publisher::publishEvent);  // 提交后由 Spring 异步/同步分发
+}
+
+// ✅ 订阅者:另一个聚合/处理器响应事件,与 Delivery 完全解耦
+@TransactionalEventListener
+public void on(DeliveryCompleted event) {
+    invoicingService.issueInvoice(event.accountId());      // Account 上下文:触发开票
+}</code></pre>
+
+<p>注意 <code>invoicingService</code> 与 <code>Delivery</code> <strong>没有任何直接引用</strong>——它们靠事件对话。这就是规则三说的"每个聚合在自己的事务里改自己,改完发事件,别的聚合异步响应"。</p>
+
+<div class="mission-note">
+⚠️ <strong>别踩的坑:事件 ≠ 消息队列,也 ≠ 事件溯源。</strong>本课的领域事件可以只在进程内同步跑,不需要 Kafka——那是集成事件的事。它也和事件溯源 (Event Sourcing) 是两回事:事件溯源是"用事件当数据源存状态",属于课程的 <a href="../MISSION.md">Out of scope</a>;这里的领域事件只是"领域里有意义的变化的通知"。
+</div>
+
+<div id="quiz-container"></div>
+
+<div id="exercise-container"></div>
+
+<h2 id="preview">7. 课后建议</h2>
+
+<p><strong>推荐阅读 (primary source):</strong><a href="https://martinfowler.com/eaaDev/DomainEvent.html">Martin Fowler, "Domain Event"</a> —— 领域事件这个概念最经典、最短的权威阐述,十分钟可读完。配合 <a href="https://learn.microsoft.com/en-us/azure/architecture/microservices/model/tactical-domain-driven-design">Microsoft Learn: Tactical DDD</a> 的 "Domain events" 一节(本课所有 Azure 引用出处)。中文版:<a href="https://learn.microsoft.com/zh-cn/azure/architecture/microservices/model/tactical-domain-driven-design">Microsoft Learn 中文版</a>。</p>
+
+<p><strong>动手任务(本课作业):</strong>回到你第 3 课改造过的那个聚合。找一处"改完 A 之后,还要去顺手改 B"的代码——很可能是 A 的方法里直接注入了 B 的 Service 或 Repository。试着把那次"顺手改 B"换成一个领域事件:A 只发 <code>AChanged</code>,B 的反应挪进一个事件处理器。体会一下 A 和 B 之间引用关系的消失。</p>
+
+<p><strong>速查卡:</strong>事件命名与判别容易忘,已为你整理成可打印的 <a href="../reference/domain-events.html">领域事件速查卡</a>,建议打印贴在工位。</p>
+
+<div class="next">
+↗ 下一课预告:<strong>仓储 (Repository)——每个聚合根一个</strong>,把"聚合怎么存取"落地到 Spring Data(官方原则:<em>one repository per aggregate root</em>)<br>
+📚 <a href="../reference/glossary.html">词汇表</a> · <a href="../reference/domain-events.html">领域事件速查卡</a> · <a href="../RESOURCES.md">资源列表</a>
+</div>
+
+<hr>
+<p class="citation">📖 本课依据:Martin Fowler, "Domain Event"(martinfowler.com);Microsoft Azure Architecture Center, "Use Tactical DDD to Design Microservices" 的 <em>Domain events</em> 章节(引用已逐字核实);Spring Data 官方文档(仓储原则,为下节课铺垫)。本课是学习过程的一部分——<strong>有任何不清楚的地方,随时问我。</strong></p>
+
+<script src="../assets/quiz.js"></script>
+<script>
+makeQuiz(document.getElementById("quiz-container"), [
+  {
+    q: "下列哪个最配称为领域事件?",
+    options: [
+      "一条记录被插入到订单表",
+      "某个字段的值被更新了",
+      "一笔支付已经确认到账",
+      "数据库事务已成功提交"
+    ],
+    answer: 2,
+    explain: "Azure:'a record was inserted into a table' doesn't qualify… but 'a delivery was canceled' does. 判据是:业务人员听得懂、且会在乎。",
+    source: "Azure Architecture Center: Domain events"
+  },
+  {
+    q: "领域事件的命名应当?",
+    options: [
+      "用动词原形,表示要去执行",
+      "用过去式,表示已发生的事实",
+      "用现在进行时,表示正在进行",
+      "用名词,表示某个数据对象"
+    ],
+    answer: 1,
+    explain: "事件陈述'已经发生、无法改变'的事实,故用过去式:DeliveryCompleted、OrderCancelled、PaymentReceived。动词原形是'命令'(去做某事),不是事件。",
+    source: "Martin Fowler: Domain Event"
+  },
+  {
+    q: "聚合发布领域事件的正确时机是?",
+    options: [
+      "在改变自身状态之前",
+      "在改变自身状态之后",
+      "在数据库事务回滚之后",
+      "在调用另一个聚合之时"
+    ],
+    answer: 1,
+    explain: "Azure:'Aggregates raise domain events after they change state.' 先改状态、再发事件——事件陈述的是'已改完'的事实,顺序不能反。",
+    source: "Azure Architecture Center: Domain events"
+  },
+  {
+    q: "关于集成事件 (Integration Event),正确的是?",
+    options: [
+      "它与领域事件完全同一回事",
+      "它在进程内以同步方式传递",
+      "它在事务提交后经消息代理异步传递",
+      "它只能在限界上下文内部传递"
+    ],
+    answer: 2,
+    explain: "Azure:集成事件'published asynchronously through a message broker after the transaction that originated them commits',用于跨限界上下文/微服务。进程内同步的是领域事件。",
+    source: "Azure Architecture Center: Domain events"
+  }
+]);
+
+makeExercise(document.getElementById("exercise-container"), {
+  title: "事件,还是状态?",
+  prompt: "判断下列每条,应建模为「领域事件」(e = event),还是只是聚合的「状态 / 一次普通操作」,不算事件(s = state)。输入 e 或 s,空格分隔。\n\n1. 订单已发货 (OrderShipped)\n2. 订单当前处于「待支付」状态\n3. 库存数量被改为 37\n4. 配送已取消 (DeliveryCancelled)\n5. 客户的收货地址被更正",
+  placeholder: "例如:e s s e s",
+  check: (ans) => {
+    const map = { e: "领域事件", s: "状态/普通操作" };
+    const got = ans.toLowerCase().split(/[\s,，]+/).filter(Boolean);
+    const expect = ["e", "s", "s", "e", "s"];
+    // 1 已发货=业务重大变化,会引发反应(通知、开票)→事件
+    // 2 「待支付」是某时刻的状态快照,不是一次"发生的变化"→状态
+    // 3 库存被改成 37 是一次数据改动,业务上无特定含义→状态(除非它触发补货)
+    // 4 已取消=业务重大变化→事件
+    // 5 地址被更正只是属性修正,通常无下游反应→状态/普通操作
+    if (got.length !== expect.length) {
+      return { ok: false, message: `需要回答 ${expect.length} 个,你回答了 ${got.length} 个。` };
+    }
+    const bad = [];
+    got.forEach((g, i) => {
+      if (!map[g]) bad.push(`第 ${i + 1} 个答案无效(应为 e 或 s)`);
+      else if (g !== expect[i]) bad.push(`第 ${i + 1} 个(${map[g]})不对,应是「${map[expect[i]]}」`);
+    });
+    if (bad.length) return { ok: false, message: bad.join("; ") + "。 提示:问自己「业务人员会为这一下做出反应吗?」「它是一次已发生的变化,还是某个时刻的状态快照?」。" };
+    return { ok: true, message: "全部正确!判别核心:① 它是不是一次「已发生的变化」(而非状态快照);② 业务上是否「有意义、会引发反应」。已发货/已取消会引发通知、开票等反应 → 事件;「待支付」是状态快照、库存改数值/改地址是数据改动且无特定下游反应 → 不算事件。" };
+  }
+});
+</script>
+</body>
+</html>

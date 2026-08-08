@@ -12,6 +12,10 @@
   Evans 之后公认的最佳进阶读物,Fowler 也点名推荐。Use for: 战术模式的 Java 实现细节、聚合设计实战。
 - [Book: _Learning Domain-Driven Design_ — Vlad Khononov (2021)](https://learning.oreilly.com/library/view/learning-domain-driven-design/9781098100124/)
   面向"既要又要"(DDD + 微服务)的现代入门。Use for: 战略设计与战术设计的现代视角、术语对齐。
+- [Docs: "Domain-Driven Design and Relational Databases" — Spring Data 官方](https://docs.spring.io/spring-data/relational/reference/jdbc/domain-driven-design.html)
+  Spring Data 官方对 DDD 的解读,明确 **"one Repository per aggregate root"**;并说明 Spring Data JDBC 天然强制聚合边界(无懒加载)。Use for: 第 5 课仓储落地 Java/Spring 的权威依据、JDBC vs JPA 的取舍。
+- [Article: "Domain Event" — Martin Fowler](https://martinfowler.com/eaaDev/DomainEvent.html)
+  领域事件概念最短的权威阐述("captures the memory of something interesting which affects the domain")。Use for: 第 4 课领域事件的定义与判别标准。
 
 ## Wisdom (Communities)
 
@@ -24,4 +28,4 @@
 ## Gaps
 
 - **中文高质量的 DDD 原典翻译解读**——尚未找到可与英文原典匹敌的高信度中文资源,课程将以英文权威来源为准并配中文讲解。
-- **Java/Spring 的具体实现脚手架**——(如 Spring Data 与 DDD 仓储的搭配)需要在实际编码课时再收集。
+- **Java/Spring 的具体实现脚手架**——已部分弥合:Spring Data 官方 DDD 文档已收录(见上)。仓储落地所需的事务/事件发布细节,在实际编码课时按需补充。
