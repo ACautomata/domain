@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>领域事件速查卡 — DDD 参考</title>
+<link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+
+<h1>领域事件速查卡</h1>
+<p class="subtitle">一页速查 · 打印贴工位 · 配套 <a href="../lessons/0004-domain-events.html">第 4 课</a></p>
+
+<div class="mission-note">
+🖨️ 本卡是「领域事件」的压缩精华,供快速查阅。细节与推导见第 4 课;术语统一以 <a href="glossary.html">词汇表</a> 为准。
+</div>
+
+<h2>一句话定义</h2>
+<blockquote>
+"Captures the memory of something interesting which affects the domain." —— Martin Fowler
+</blockquote>
+<p><strong>领域里有意义、会引发反应、且已经发生的变化。</strong>三个条件缺一不可。</p>
+
+<h2>判别三问(快速判定)</h2>
+<table>
+  <tr><th>问自己</th><th>✅ 是事件</th><th>❌ 不是</th></tr>
+  <tr><td>业务人员听得懂、会在乎吗?</td><td>配送已取消</td><td>记录被插入表中</td></tr>
+  <tr><td>是一次「已发生的变化」而非状态快照?</td><td>订单已发货</td><td>订单处于「待支付」</td></tr>
+  <tr><td>会引发下游反应吗?</td><td>支付已到账→开票</td><td>地址被更正(无下游)</td></tr>
+</table>
+
+<h2>命名规则</h2>
+<ul>
+  <li><strong>过去式</strong>:<code>DeliveryCompleted</code> <code>OrderCancelled</code> <code>PaymentReceived</code></li>
+  <li>❌ 动词原形 <code>CompleteDelivery</code> —— 那是<strong>命令</strong>(去做)</li>
+  <li>❌ 现在进行 <code>DeliveryCompleting</code> —— 那是"正在做",未成事实</li>
+</ul>
+
+<h2>结构(不可变值对象)</h2>
+<pre><code>public record DeliveryCompleted(
+    DeliveryId deliveryId,   // 谁
+    AccountId accountId,     // 相关方(按 ID,规则二)
+    Instant occurredAt       // 何时
+) {}</code></pre>
+<ul>
+  <li>不可变、过去式命名、只携带业务关心的<strong>最小数据</strong></li>
+  <li>跨聚合引用一律按 ID,不嵌对象</li>
+</ul>
+
+<h2>生命周期(三步)</h2>
+<ol>
+  <li><strong>聚合根改状态</strong>(先守住不变式)→ <strong>暂存事件</strong></li>
+  <li>事务提交后,应用层 <code>pullDomainEvents()</code> 取出并发布</li>
+  <li>订阅者(事件处理器)响应 → 触发别的聚合在自己的事务里变更(最终一致性)</li>
+</ol>
+<pre><code>public void complete() {
+    if (status == CANCELLED) throw …;                 // 1a. 不变式
+    this.status = COMPLETED;                          // 1b. 先改状态
+    domainEvents.add(new DeliveryCompleted(…));       // 1c. 再记事件
+}</code></pre>
+
+<h2>领域事件 vs 集成事件</h2>
+<table>
+  <tr><th></th><th>领域事件</th><th>集成事件</th></tr>
+  <tr><td>范围</td><td>限界上下文<strong>内</strong></td><td><strong>跨</strong>上下文 / 微服务</td></tr>
+  <tr><td>传递</td><td>进程内,同步</td><td>消息代理,异步</td></tr>
+  <tr><td>时机</td><td>状态变更后、本事务内</td><td><strong>事务提交后</strong></td></tr>
+  <tr><td>Spring 载体</td><td><code>ApplicationEventPublisher</code></td><td>Kafka / RabbitMQ</td></tr>
+</table>
+
+<h2>常见误区</h2>
+<ul>
+  <li>❌ 事件 ≠ 消息队列 —— 进程内同步就能跑,别急着上 Kafka</li>
+  <li>❌ 事件 ≠ 事件溯源 (Event Sourcing) —— 后者用事件当数据源,超出本课程范围</li>
+  <li>❌ 在业务方法里直接发 —— 应先暂存、事务提交后再发,否则下游收到已回滚的"事实"</li>
+  <li>❌ 事件里塞完整对象 —— 只放 ID + 最小数据,避免耦合与臃肿</li>
+</ul>
+
+<hr>
+<p class="citation">📖 依据:Martin Fowler, "Domain Event";Microsoft Azure Architecture Center, "Use Tactical DDD to Design Microservices"。<a href="glossary.html">词汇表</a> · <a href="../RESOURCES.md">资源列表</a></p>
+
+</body>
+</html>
