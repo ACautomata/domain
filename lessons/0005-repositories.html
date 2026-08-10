@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 5 课:仓储 — 每个聚合根一个</title>
+<link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+
+<h1>第 5 课:仓储 (Repository)——每个聚合根一个</h1>
+<p class="subtitle">战术设计 · 让领域层不感知数据库,把聚合"装进去、取出来"</p>
+
+<div class="mission-note">
+🎯 <strong>与你的目标的关系:</strong>前四课你建好了聚合(实体、值对象、聚合根、领域事件)。可这些对象活在内存里,终究要落库、要能被找回来。本课解决"聚合怎么存取",并顺手把上一课没讲透的<strong>事务与事件发布时机</strong>讲精确。这是把领域模型真正接进 Spring 项目的最后一块拼图。
+</div>
+
+<p><a href="0003-aggregates.html">第 3 课</a>立下"聚合是一致性边界",<a href="0004-domain-events.html">第 4 课</a>说"跨聚合靠事件最终一致"。可是一直没回答一个问题:<strong>聚合根 Delivery 自己,是怎么被存进数据库、又怎么被找出来的?</strong>答案就是仓储。</p>
+
+<h2>1. 仓储是什么:一个"像集合"的抽象</h2>
+
+<p>Spring Data 官方文档给仓储下的定义很精炼:</p>
+
+<blockquote>
+"A repository is an abstraction over a persistent store that looks like a collection of all the aggregates of a certain type."
+</blockquote>
+<p class="citation">— Spring Data 官方文档, "Domain-Driven Design and Relational Databases"</p>
+
+<p>两个关键词:</p>
+<ul>
+  <li><strong>abstraction(抽象)</strong>——它把"持久化存储"藏了起来。领域代码只看到"能存、能取",看不到 SQL、表、连接。</li>
+  <li><strong>looks like a collection(像一个集合)</strong>——用起来就像 <code>List</code>/<code>Map</code>:<code>findById</code> 拿一个、<code>save</code> 放一个、<code>delete</code> 删一个。你不该感觉到"数据库"的存在。</li>
+</ul>
+
+<p>这个模式并非 DDD 首创——Martin Fowler 在《企业应用架构模式》(PoEAA) 里就已把它编目为 Repository:在领域层与数据映射层之间起中介,用一个像集合的接口访问领域对象。DDD 把它拿来,专门服务于"聚合"。</p>
+
+<h2>2. 铁律:每个聚合根一个仓储</h2>
+
+<p>这是本课最要记住的一条。Spring Data 说得不留余地:</p>
+
+<blockquote>
+"For Spring Data in general, this means you want to have one Repository per aggregate root."
+</blockquote>
+<p class="citation">— Spring Data 官方文档, 同上</p>
+
+<p>注意是<strong>"每个聚合根一个"</strong>,不是"每张表一个",也不是"每个实体一个"。差别很要命:</p>
+
+<table>
+  <tr><th>❌ 错误划分</th><th>为什么错</th></tr>
+  <tr><td>每张表一个 Repository</td><td>那是 DAO,把表结构泄漏进了领域层</td></tr>
+  <tr><td>每个实体一个 Repository</td><td>聚合内部的非根实体(如 OrderLine)不许被单独存取</td></tr>
+  <tr><td>✅ 每个聚合根一个 Repository</td><td>聚合是存取的最小单位——只能"整个拿、整个放"</td></tr>
+</table>
+
+<p>回头看<a href="0003-aggregates.html">第 3 课</a>的规则一"只能通过聚合根访问聚合内部"。仓储就是这条规则在持久化上的体现:<strong>你给聚合根开一个仓储,聚合内部的实体自然就没有"后门"可被单独捞出来了。</strong></p>
+
+<h2>3. 在 Spring 里长什么样:声明接口,框架实现</h2>
+
+<p>领域层只需要一个接口。Spring Data 的惯例是让它继承 <code>CrudRepository</code>,泛型参数直接点明"这是哪个聚合根的仓储":</p>
+
+<pre><code>// ✅ 泛型 &lt;Delivery, DeliveryId&gt; 就声明了:这是聚合根 Delivery 的仓储
+public interface DeliveryRepository extends CrudRepository&lt;Delivery, DeliveryId&gt; {
+    // findById / save / delete 等基础方法由 CrudRepository 提供,Spring 自动生成实现
+    // 只加聚合根级别的派生查询,不要加返回内部实体的方法
+    List&lt;Delivery&gt; findByAccountId(AccountId accountId);
+}</code></pre>
+
+<p>你<strong>不写实现类</strong>——Spring Data 在运行时帮你生成。这正是"抽象"的落地:领域/应用代码面向 <code>DeliveryRepository</code> 接口编程,数据库细节被彻底隔离。想换成 JPA、JDBC、甚至 Mongo,只需换 Spring Data 的对应 starter,接口签名基本不动。</p>
+
+<h2>4. Spring Data JDBC 如何"强制"你守规矩</h2>
+
+<p>选 Spring Data JDBC 的一大理由,是它把聚合边界<strong>焊死</strong>在框架里,想破戒都难。三句官方原话,一句比一句硬:</p>
+
+<blockquote>
+"All entities reachable from an aggregate root are considered to be part of that aggregate root."
+</blockquote>
+<p class="citation">— Spring Data 官方文档, 同上</p>
+
+<p>从聚合根能"够到"的实体,统统算作这个聚合的一部分。它加载/保存时,是<strong>整个聚合一起</strong>——没有懒加载,不存在"先拿根、用到子对象再补查"。</p>
+
+<blockquote>
+"Spring Data JDBC assumes that only the aggregate has a foreign key to a table storing non-root entities of the aggregate and no other entity points toward non-root entities."
+</blockquote>
+<p class="citation">— Spring Data 官方文档, 同上</p>
+
+<p>只有聚合自己持有指向内部实体的外键;库里<strong>没有别的表</strong>能指向聚合内部实体。这就从 schema 层面堵死了"绕开根、直接摸子对象"的路。</p>
+
+<blockquote>
+"In the current implementation, entities referenced from an aggregate root are deleted and recreated by Spring Data JDBC."
+</blockquote>
+<p class="citation">— Spring Data 官方文档, 同上</p>
+
+<p>保存聚合根时,它内部引用的实体是<strong>先删后建</strong>的。听起来粗暴,但这正是"聚合是一个整体、一个事务单元"的最朴素实现——不跟你玩"只更新变化的字段"那套细粒度把戏。</p>
+
+<div class="mission-note">
+💡 <strong>JPA 还是 JDBC?给个立场,不中立罗列。</strong>对 DDD 落地,<strong>默认选 Spring Data JDBC</strong>:它天然强制聚合边界,模型干净、无懒加载、无 open-session 那些坑。JPA 更强更灵活,但那份灵活恰恰是破坏聚合边界的元凶(级联乱飞、关联跨聚合、懒加载把"整体加载"拆碎)。<strong>只有当你确实需要 JPA 的某个特性(如复杂继承映射、既有 JPA 遗产)时再用它</strong>,且要自律:关联别跨聚合、慎用级联、警惕懒加载。
+</div>
+
+<h2>5. 补上关键一课:聚合、事务与事件发布的精确时机</h2>
+
+<p>仓储把"一个聚合"对应到"一次存取",这背后是一条更大的规则:<strong>一次事务,只该修改一个聚合。</strong>仓储的 <code>save</code> 就是这"一个聚合"的落库动作。</p>
+
+<p>这也让我们能把<a href="0004-domain-events.html">第 4 课</a>一个写得不严的地方<strong>讲精确</strong>。当时代码注释说"提交后由 Spring 分发",这话不严谨。真相要分两端看:</p>
+
+<ul>
+  <li><strong>发布端(何时发):</strong>应用层在<strong>事务内</strong>就调用了 <code>publisher.publishEvent(...)</code>。发布动作本身是同步、立即发生的,并不"等到提交后"。</li>
+  <li><strong>监听端(何时响应):</strong>真正"等到事务提交成功后才执行"的,是被 <code>@TransactionalEventListener</code> 标注的那个监听器。</li>
+</ul>
+
+<p>Spring 官方文档把默认时机说得很清楚:</p>
+
+<blockquote>
+"When you do so, the listener is bound to the commit phase of the transaction by default."
+</blockquote>
+<p class="citation">— Spring Framework 官方文档, "Transaction-bound Events";合法取值 BEFORE_COMMIT / AFTER_COMMIT(默认)/ AFTER_ROLLBACK / AFTER_COMPLETION</p>
+
+<p>也就是说 <code>@TransactionalEventListener</code> <strong>默认在 AFTER_COMMIT(提交之后)阶段执行</strong>——这正是我们要的语义:数据库这边落了实,下游才收到"配送完成"。还有个大坑:</p>
+
+<blockquote>
+"If no transaction is running, the listener is not invoked at all, since we cannot honor the required semantics. You can, however, override that behavior by setting the fallbackExecution attribute of the annotation to true."
+</blockquote>
+<p class="citation">— Spring Framework 官方文档, 同上</p>
+
+<p><strong>没有事务在跑时,监听器默认根本不触发。</strong>如果你在某个非事务的方法里发了事件却石沉大海,八成是踩了这条(要么补上 <code>@Transactional</code>,要么显式设 <code>fallbackExecution = true</code>)。</p>
+
+<pre><code>// ✅ 应用层:一个用例 = 一个事务 = 改一个聚合
+@Transactional
+public void completeDelivery(DeliveryId id) {
+    Delivery delivery = deliveryRepository.findById(id).orElseThrow();
+    delivery.complete();                                  // 聚合内改状态 + 暂存事件(第 4 课)
+    deliveryRepository.save(delivery);                    // 整个聚合作为一个单元落库
+    delivery.pullDomainEvents().forEach(publisher::publishEvent); // 事务内"发布"
+}
+
+// ✅ 监听端:默认 AFTER_COMMIT,本事务提交成功后才执行
+@TransactionalEventListener
+public void on(DeliveryCompleted event) {
+    invoicingService.issueInvoice(event.accountId());     // 另一个聚合,在它自己的事务里变更
+}</code></pre>
+
+<p>对照下表把两类监听器分清:</p>
+<table>
+  <tr><th></th><th><code>@EventListener</code></th><th><code>@TransactionalEventListener</code></th></tr>
+  <tr><td>执行时机</td><td>发布时同步立即执行</td><td>绑定到事务阶段,默认 AFTER_COMMIT</td></tr>
+  <tr><td>无事务时</td><td>照常执行</td><td><strong>默认不触发</strong>(除非 fallbackExecution=true)</td></tr>
+  <tr><td>适合</td><td>与事务无关的轻量反应</td><td>依赖"数据已落实"的跨聚合协作</td></tr>
+</table>
+
+<h2>6. 三个最常踩的坑</h2>
+
+<ul>
+  <li><strong>把仓储写成 DAO。</strong>每张表开一个 Repository,等于把数据库 schema 当领域模型,领域层被表结构绑架。记住铁律:按<strong>聚合根</strong>划分,不按表。</li>
+  <li><strong>仓储返回/修改聚合内部实体。</strong>像 <code>findOrderLineById(...)</code>、<code>updateOrderLineQuantity(...)</code> 这种方法,都给人"绕开根、直摸子对象"的后门,违反规则一。想改子对象?先把整个聚合根 <code>findById</code> 出来,调用它身上的业务方法,再 <code>save</code> 回去。</li>
+  <li><strong>在领域模型里泄漏持久化细节。</strong>领域类里塞满 JPA 注解、把外键字段当业务属性。JDBC 在这一点上比 JPA 干净得多,这也是推荐它的原因之一。</li>
+</ul>
+
+<div id="quiz-container"></div>
+
+<div id="exercise-container"></div>
+
+<h2 id="preview">7. 课后建议</h2>
+
+<p><strong>推荐阅读 (primary source):</strong><a href="https://docs.spring.io/spring-data/relational/reference/jdbc/domain-driven-design.html">Spring Data 官方文档, "Domain-Driven Design and Relational Databases"</a> —— 本课所有 Spring 引用的出处,篇幅不长却字字关键。事件部分配读 <a href="https://docs.spring.io/spring-framework/reference/data-access/transaction/event.html">Spring Framework: Transaction-bound Events</a>(@TransactionalEventListener 默认阶段出处)。模式源头:<a href="https://martinfowler.com/eaaCatalog/repository.html">Martin Fowler, PoEAA "Repository"</a>。</p>
+
+<p><strong>动手任务(本课作业):</strong>回到你第 3、4 课改造的那个聚合。为它定义一个仓储:接口只暴露 <code>findById</code> / <code>save</code> / <code>delete</code>,泛型参数是那个聚合根。然后检查项目里现有的 Repository——有没有哪一个是"为某张表"或"为某个非根实体"开的?试着把对它的调用,改成"先取聚合根、走业务方法、再整体 save"。</p>
+
+<p><strong>速查卡:</strong>仓储铁律与 Spring 落地细节已整理成可打印的 <a href="../reference/repositories.html">仓储速查卡</a>,建议打印贴在工位。</p>
+
+<div class="next">
+↗ 下一课预告:<strong>领域服务 vs 应用服务</strong>——当一段逻辑"不属于任何一个聚合"时该放哪;应用层与领域层的边界到底划在哪<br>
+📚 <a href="../reference/glossary.html">词汇表</a> · <a href="../reference/repositories.html">仓储速查卡</a> · <a href="../RESOURCES.md">资源列表</a>
+</div>
+
+<hr>
+<p class="citation">📖 本课依据:Spring Data 官方文档, "Domain-Driven Design and Relational Databases"(仓储定义、每聚合根一个、聚合边界三处引用,已逐字核实);Spring Framework 官方文档, "Transaction-bound Events"(@TransactionalEventListener 默认 AFTER_COMMIT、无事务不触发,已逐字核实);Martin Fowler, PoEAA "Repository"(模式源头)。本课是学习过程的一部分——<strong>有任何不清楚的地方,随时问我。</strong></p>
+
+<script src="../assets/quiz.js"></script>
+<script>
+makeQuiz(document.getElementById("quiz-container"), [
+  {
+    q: "按照 Spring Data 的原则,仓储应当如何划分?",
+    options: [
+      "为每张数据库表各建一个",
+      "为每个实体类各建一个",
+      "为每个聚合根各建一个",
+      "为每个限界上下文建一个"
+    ],
+    answer: 2,
+    explain: "Spring Data 原话:'you want to have one Repository per aggregate root.' 按表或按实体划分会退化成 DAO,把表结构泄漏进领域层。",
+    source: "Spring Data: DDD and Relational Databases"
+  },
+  {
+    q: "DDD 里的仓储接口,应当给人什么样的感觉?",
+    options: [
+      "像一个聚合对象的集合",
+      "像一组预编译 SQL 语句",
+      "像一张表的 CRUD 代理",
+      "像一个外部 API 客户端"
+    ],
+    answer: 0,
+    explain: "Spring Data:仓储'looks like a collection of all the aggregates of a certain type'. 用起来像集合,不该感觉到数据库的存在。",
+    source: "Spring Data: DDD and Relational Databases"
+  },
+  {
+    q: "Spring Data JDBC 保存聚合根时,对其内部引用的实体的处理是?",
+    options: [
+      "只更新发生变化的字段",
+      "借助懒加载按需持久化",
+      "检测到冲突就抛出异常",
+      "先删除再重新创建它们"
+    ],
+    answer: 3,
+    explain: "Spring Data 原话:entities referenced from an aggregate root 'are deleted and recreated'. 这是'聚合是一个整体单元'的最朴素实现。",
+    source: "Spring Data: DDD and Relational Databases"
+  },
+  {
+    q: "@TransactionalEventListener 的默认执行时机是?",
+    options: [
+      "事务提交之前的那一刻",
+      "事务成功提交之后",
+      "与事件发布同步立即执行",
+      "事务回滚之后才执行"
+    ],
+    answer: 1,
+    explain: "Spring 官方:监听器'bound to the commit phase by default',即 AFTER_COMMIT。且无事务运行时默认不触发(除非 fallbackExecution=true)。",
+    source: "Spring Framework: Transaction-bound Events"
+  }
+]);
+
+makeExercise(document.getElementById("exercise-container"), {
+  title: "这个仓储方法,合不合规矩?",
+  prompt: "判断下列每个仓储方法签名,是否符合「只能从聚合根进入、整个聚合一起存取」的原则。符合输入 o,违反输入 b,空格分隔。\n\n1. Optional<Delivery> findById(DeliveryId id)\n2. Optional<DeliveryItem> findItemById(Long id)\n3. Delivery save(Delivery delivery)\n4. void renameDeliveryItem(Long itemId, String name)\n5. void delete(Delivery delivery)",
+  placeholder: "例如:o b o b o",
+  check: (ans) => {
+    const map = { o: "符合", b: "违反" };
+    const got = ans.toLowerCase().split(/[\s,，]+/).filter(Boolean);
+    const expect = ["o", "b", "o", "b", "o"];
+    // 1 按 ID 取聚合根 → 符合
+    // 2 直接返回非根实体 DeliveryItem → 违反(只能经根进入)
+    // 3 整体保存聚合根 → 符合
+    // 4 绕开根、直接改内部实体 → 违反(应先取根、走业务方法、再整体 save)
+    // 5 删除整个聚合根 → 符合
+    if (got.length !== expect.length) {
+      return { ok: false, message: `需要回答 ${expect.length} 个,你回答了 ${got.length} 个。` };
+    }
+    const bad = [];
+    got.forEach((g, i) => {
+      if (!map[g]) bad.push(`第 ${i + 1} 个答案无效(应为 o 或 b)`);
+      else if (g !== expect[i]) bad.push(`第 ${i + 1} 个(${map[g]})不对,应是「${map[expect[i]]}」`);
+    });
+    if (bad.length) return { ok: false, message: bad.join("; ") + "。 提示:问自己「这个方法是在操作聚合根整体,还是给了人绕开根、直摸内部实体的后门?」。" };
+    return { ok: true, message: "全部正确!判据只有一条:方法的参数与返回值,是不是始终围绕『聚合根整体』。findItemById 直接返回内部实体、renameDeliveryItem 绕开根改子对象——都开了后门,违反规则一。想改子对象,必须先 findById 取出聚合根、调用它的业务方法、再 save 回去。" };
+  }
+});
+</script>
+</body>
+</html>
