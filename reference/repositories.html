@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>仓储速查卡 — DDD 参考</title>
+<link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+
+<h1>仓储速查卡</h1>
+<p class="subtitle">一页速查 · 打印贴工位 · 配套 <a href="../lessons/0005-repositories.html">第 5 课</a></p>
+
+<div class="mission-note">
+🖨️ 本卡是「仓储 (Repository)」的压缩精华,供快速查阅。细节与推导见第 5 课;术语统一以 <a href="glossary.html">词汇表</a> 为准。
+</div>
+
+<h2>一句话定义</h2>
+<blockquote>
+"A repository is an abstraction over a persistent store that looks like a collection of all the aggregates of a certain type." —— Spring Data
+</blockquote>
+<p><strong>一个把数据库藏起来的抽象,用起来像一个聚合对象的集合。</strong></p>
+
+<h2>铁律</h2>
+<blockquote>
+"You want to have one Repository per aggregate root." —— Spring Data
+</blockquote>
+<p><strong>每个聚合根一个仓储</strong>——不是每张表一个,也不是每个实体一个。聚合是存取的最小单位:整个拿、整个放。</p>
+
+<h2>划分对错</h2>
+<table>
+  <tr><th>❌ 错误</th><th>✅ 正确</th></tr>
+  <tr><td>每张表一个 Repository(= DAO)</td><td rowspan="2">每个聚合根一个 Repository</td></tr>
+  <tr><td>每个实体一个 Repository(泄漏内部)</td></tr>
+</table>
+
+<h2>Spring Data 落地</h2>
+<pre><code>public interface DeliveryRepository
+        extends CrudRepository&lt;Delivery, DeliveryId&gt; {   // 泛型点明聚合根
+    List&lt;Delivery&gt; findByAccountId(AccountId accountId); // 只加根级查询
+}</code></pre>
+<ul>
+  <li>只写<strong>接口</strong>,Spring Data 运行时生成实现——这就是"抽象"</li>
+  <li>方法签名始终围绕<strong>聚合根整体</strong>:<code>findById / save / delete</code></li>
+  <li>❌ 别加返回内部实体的方法:<code>findItemById(...)</code>、<code>renameItem(...)</code> 都是后门</li>
+</ul>
+
+<h2>Spring Data JDBC 焊死聚合边界(三句原话)</h2>
+<table>
+  <tr><th>官方原话</th><th>意味着什么</th></tr>
+  <tr><td>"All entities reachable from an aggregate root are considered to be part of that aggregate root."</td><td>整个聚合一起加载/保存,<strong>无懒加载</strong></td></tr>
+  <tr><td>"…no other entity points toward non-root entities."</td><td>库里没有别的表能指向聚合内部,堵死后门</td></tr>
+  <tr><td>"…entities referenced from an aggregate root are deleted and recreated…"</td><td>保存 = 内部实体先删后建,聚合是一个整体单元</td></tr>
+</table>
+
+<h2>JPA 还是 JDBC(给立场)</h2>
+<ul>
+  <li><strong>默认 Spring Data JDBC</strong>:强制聚合边界、模型干净、无懒加载坑</li>
+  <li><strong>才用 JPA</strong>:确有继承映射 / 既有遗产需要时;并自律——关联别跨聚合、慎用级联、警惕懒加载</li>
+</ul>
+
+<h2>事务与事件发布的精确时机(修正第 4 课的含糊)</h2>
+<ul>
+  <li><strong>一次事务只改一个聚合;</strong><code>save</code> 就是这"一个聚合"的落库</li>
+  <li><strong>发布端</strong>:事务内 <code>publishEvent(...)</code>,同步立即发布</li>
+  <li><strong>监听端</strong> <code>@TransactionalEventListener</code>:默认 <strong>AFTER_COMMIT</strong> 才执行</li>
+  <li>⚠️ <strong>无事务在跑时默认不触发</strong>(除非 <code>fallbackExecution = true</code>)</li>
+</ul>
+
+<h2>三个常踩的坑</h2>
+<ul>
+  <li>❌ 写成 DAO(按表划分)→ 按聚合根划分</li>
+  <li>❌ 仓储返回/修改内部实体 → 先取根、走业务方法、再整体 save</li>
+  <li>❌ 领域类塞持久化细节(JPA 注解满天飞)→ JDBC 更干净</li>
+</ul>
+
+<hr>
+<p class="citation">📖 依据:Spring Data 官方文档, "DDD and Relational Databases";Spring Framework 官方文档, "Transaction-bound Events";Martin Fowler, PoEAA "Repository"。<a href="glossary.html">词汇表</a> · <a href="../RESOURCES.md">资源列表</a></p>
+
+</body>
+</html>
