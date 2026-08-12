@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>第 6 课:领域服务 vs 应用服务 — 逻辑该放哪一层</title>
+<link rel="stylesheet" href="../assets/course.css">
+</head>
+<body>
+
+<h1>第 6 课:领域服务 vs 应用服务——逻辑该放哪一层?</h1>
+<p class="subtitle">战术设计 · 当一段业务规则"不属于任何一个聚合"时</p>
+
+<div class="mission-note">
+🎯 <strong>与你的目标的关系:</strong>前五课你学会了把规则塞进实体/聚合(拒绝贫血),用仓储存取、用事件跨聚合协作。可你很快会撞上一个问题:有些业务规则天然要同时看好几个聚合——比如"选哪架无人机送货"得同时看 <code>Drone</code> 的载重和 <code>Delivery</code> 的时间窗,塞进哪个实体都别扭。本课给你最后一张归类判据表:<strong>一段逻辑该进 实体/值对象、领域服务、还是应用服务</strong>。这是在 Spring 项目里把 DDD 写干净、让同事看得懂的最后一块拼图。
+</div>
+
+<p><a href="0002-entities-and-value-objects.html">第 2 课</a>立下"规则要进实体,别当数据袋子",<a href="0003-aggregates.html">第 3 课</a>把实体收进聚合,<a href="0005-repositories.html">第 5 课</a>给出应用层那段 <code>completeDelivery(...)</code>。可一直没正面回答一个问题:<strong>当一段业务规则不属于任何一个实体时,它该放哪?</strong>答案就是本课的两类"服务"。</p>
+
+<h2>1. 先给"服务"下个总定义:逻辑不自然属于实体/值对象时</h2>
+
+<p>不是所有规则都能塞进某个对象。Microsoft 的战术 DDD 文档给"服务"下的总定义是:</p>
+
+<blockquote>
+"In DDD terminology, a service is a stateless object that implements logic that doesn't naturally belong to an entity or value object."
+</blockquote>
+<p class="citation">— Microsoft Azure Architecture Center, "Use Tactical DDD to Design Microservices"</p>
+
+<p>两个关键词:</p>
+<ul>
+  <li><strong>stateless(无状态)</strong>——服务自己不持有会变的状态,它只是"算"或"协调"。</li>
+  <li><strong>doesn't naturally belong to an entity or value object(不自然属于某个实体/值对象)</strong>——你试着把它塞进 A 实体,它要动 B;塞进 B,它又要动 A。哪都不自然,这才轮到"服务"。</li>
+</ul>
+
+<p>DDD 把这种"服务"再切成两层,职责泾渭分明:<strong>领域服务</strong>装业务规则,<strong>应用服务</strong>做编排。下面分别看。</p>
+
+<h2>2. 领域服务:跨多个实体/聚合的业务规则</h2>
+
+<p>领域服务是<strong>领域层</strong>的一员,和实体、值对象同级。它装的是"真业务规则",只是这条规则跨了好几个对象。原文:</p>
+
+<blockquote>
+"Domain services encapsulate business rules that span multiple entities or aggregates."
+</blockquote>
+<p class="citation">— Microsoft Azure Architecture Center, 同上</p>
+
+<p>文档给的例子正好就是我们前几课的配送场景:</p>
+
+<blockquote>
+"…the <code>Scheduler</code> functions as a domain service because the scheduling logic involves business rules about drone availability, delivery windows, and route optimization that don't belong to any single entity."
+</blockquote>
+<p class="citation">— Microsoft Azure Architecture Center, 同上</p>
+
+<p>把这段拆开看,<code>Scheduler</code> 为什么是领域服务:</p>
+<ul>
+  <li>它装的是<strong>业务规则</strong>(哪架无人机可用、时间窗匹不匹配、哪条路径最优)——领域专家会关心这些。</li>
+  <li>这些规则<strong>不属于任何单一实体</strong>:它要同时看 <code>Drone</code>(可用性、载重)、<code>Delivery</code>(时间窗、起终点)、可能还有路径数据。塞进 <code>Drone</code> 还是 <code>Delivery</code> 都不自然。</li>
+  <li>它<strong>无状态</strong>——你给它输入,它给你一个选出来的 <code>Drone</code>,自己什么都不记。</li>
+</ul>
+
+<h2>3. 应用服务:编排用例,<strong>不含业务规则</strong></h2>
+
+<p>应用服务在领域层之上,是<strong>用例的入口</strong>。它干的是"调度",不是"决策"。原文一句话说尽:</p>
+
+<blockquote>
+"Application services orchestrate use cases. They coordinate calls to domain services and repositories, manage transactions, and handle concerns like user authentication or SMS notifications. They contain no business logic themselves."
+</blockquote>
+<p class="citation">— Microsoft Azure Architecture Center, 同上</p>
+
+<p>逐项对照它"做什么 / 不做什么":</p>
+<table>
+  <tr><th>应用服务<strong>做</strong>的事</th><th>应用服务<strong>不做</strong>的事</th></tr>
+  <tr><td>编排一个用例的步骤(取→调→存→发)</td><td>不含任何业务规则</td></tr>
+  <tr><td>协调领域服务与仓储的调用</td><td>不替实体做决策(决策在实体/领域服务)</td></tr>
+  <tr><td>管事务边界(<code>@Transactional</code>)</td><td>不直接写 SQL / 表映射</td></tr>
+  <tr><td>处理鉴权、通知等技术关注点</td><td>不属于"领域"的事</td></tr>
+</table>
+
+<p>回头看<a href="0005-repositories.html">第 5 课</a>那段 <code>completeDelivery(...)</code>——它正是应用服务的标准长相:取聚合、调聚合的业务方法、整体存回、发事件。它<strong>自己不判断</strong>"能不能完成",判断在 <code>delivery.complete()</code> 里(实体的规则)。文档给的应用服务例子也很直白:</p>
+
+<blockquote>
+"An API endpoint that receives a delivery request, calls the <code>Scheduler</code>, and returns the result is an application service."
+</blockquote>
+<p class="citation">— Microsoft Azure Architecture Center, 同上</p>
+
+<h2>4. 三选一判据表:这段逻辑放哪?</h2>
+
+<p>把本课和前几课合起来,领域逻辑只有三个归宿。记住这张表,它就是本课的全部:</p>
+
+<table>
+  <tr><th>放哪</th><th>判据</th><th>例子</th></tr>
+  <tr>
+    <td><strong>实体 / 值对象</strong></td>
+    <td>规则属于这个对象本身(默认首选,避免贫血)</td>
+    <td><code>delivery.canCancel()</code>、<code>money.add(...)</code></td>
+  </tr>
+  <tr>
+    <td><strong>领域服务</strong></td>
+    <td>是真业务规则,但跨多个实体/聚合,不属于任何一个</td>
+    <td><code>Scheduler.selectDroneFor(...)</code></td>
+  </tr>
+  <tr>
+    <td><strong>应用服务</strong></td>
+    <td>不是规则,是编排(取、调、存、发、管事务)</td>
+    <td><code>scheduleDelivery(...)</code>、<code>completeDelivery(...)</code></td>
+  </tr>
+</table>
+
+<p>文档附的战术模式图把三层关系说得很清楚——依赖方向是<strong>自上而下</strong>的:</p>
+
+<blockquote>
+"An arrow points from application service to domain service. One arrow points from domain service to the aggregate…"
+</blockquote>
+<p class="citation">— Microsoft Azure Architecture Center, 同上(战术模式图说明)</p>
+
+<p>也就是:<strong>应用服务 → 领域服务 → 聚合(实体/值对象)</strong>。应用服务调领域服务与仓储;领域服务操作聚合;聚合封装规则。下层不知道上层的存在。</p>
+
+<h2>5. 在 Spring 里长什么样:看包名,不看注解</h2>
+
+<p>领域服务是一段无状态规则;应用服务是一个事务化用例。两者在 Java 里都可能是普通的类——<strong>区分它们靠包结构,不靠注解</strong>:</p>
+
+<pre><code>// ✅ 领域服务:纯业务规则。无状态、不碰数据库、不管事务
+//   包路径 ...delivery.domain.service —— 「domain」点明它是领域层
+package com.acme.delivery.domain.service;
+
+public class Scheduler {
+    // 规则要同时看 Drone 的载重、Delivery 的时间窗、路径——
+    // 不属于任何单一实体,所以它是一个领域服务
+    public DroneId selectDroneFor(Delivery delivery,
+                                  List&lt;Drone&gt; candidates,
+                                  RouteOptions routes) {
+        return candidates.stream()
+            .filter(d -&gt; d.canCarry(delivery.totalWeight()))
+            .filter(d -&gt; routes.withinWindow(d, delivery.deadline()))
+            .min(Comparator.comparingInt(d -&gt; routes.estimate(d, delivery)))
+            .map(Drone::id)
+            .orElseThrow(() -&gt; new NoDroneAvailable(delivery.id()));
+    }
+}</code></pre>
+
+<pre><code>// ✅ 应用服务:用例编排。管事务、调领域服务与仓储、发事件——不含业务规则
+//   包路径 ...delivery.application —— 「application」点明它是应用层
+package com.acme.delivery.application;
+
+@Service
+@Transactional
+public class DeliveryApplicationService {
+    private final DeliveryRepository deliveries;   // 第 5 课:每聚合根一个仓储
+    private final DroneRepository drones;
+    private final Scheduler scheduler;             // 领域服务
+    private final DomainEventPublisher publisher;  // 第 4 课
+
+    public void scheduleDelivery(DeliveryId id) {
+        Delivery delivery = deliveries.findById(id).orElseThrow();
+        List&lt;Drone&gt; candidates = drones.findAvailableNear(delivery.pickup());
+
+        DroneId chosen = scheduler.selectDroneFor(delivery, candidates, routes); // 规则在领域服务
+        delivery.assignDrone(chosen);   // 聚合内改状态(第 3 课:只经根进入)
+        deliveries.save(delivery);      // 整个聚合落库(第 5 课)
+
+        delivery.pullDomainEvents().forEach(publisher::publishEvent); // 第 4、5 课
+    }
+}</code></pre>
+
+<p>注意 <code>scheduleDelivery</code> 里<strong>没有一条业务规则</strong>——"选哪架无人机"在 <code>Scheduler</code> 里,"能不能分配"在 <code>delivery.assignDrone(...)</code> 里。应用服务只是把它们串起来。这正是它该有的样子。</p>
+
+<h2>6. ⚠️ Spring 的 <code>@Service</code> 不是 DDD 的"服务"</h2>
+
+<div class="mission-note">
+💡 <strong>这是 Java/Spring 开发者最易踩的坑,务必看清。</strong>Spring 的 <code>@Service</code> 注解只是一个通用的 stereotype——告诉框架"这是个业务 bean,帮我管依赖注入",<strong>它完全不分领域服务还是应用服务</strong>。上面 <code>Scheduler</code> 和 <code>DeliveryApplicationService</code> 都可以标 <code>@Service</code>(领域服务甚至可以不标,在应用层手动 new 或配置),但它们的 DDD 语义截然不同。所以<strong>判断一个类属于哪一层,看它的包路径与职责,绝不要看注解</strong>:<code>...domain.service</code> 里、装真业务规则的是领域服务;<code>...application</code> 里、管事务做编排的是应用服务。
+</div>
+
+<h2>7. 三个最常踩的坑</h2>
+
+<ul>
+  <li><strong>把业务规则写进应用服务。</strong>这是贫血模型的变体——规则没进模型,而是漏进了编排层。判据:你的应用服务方法里如果出现了 <code>if (业务条件) …</code> 的决策,十有八九该把它挪进实体或领域服务。应用服务只该"取→调→存→发"。</li>
+  <li><strong>以为 <code>@Service</code> = 领域服务。</strong>见上一节。Spring 的注解和 DDD 的层是两套词。用包结构(<code>domain.service</code> vs <code>application</code>)和职责来区分,别让注解误导你。</li>
+  <li><strong>把领域服务当垃圾桶。</strong>凡是塞不进实体的就丢进领域服务。记住领域服务的门槛:它装的是<strong>领域专家会在意的真业务规则</strong>,而且通常<strong>跨多个对象</strong>。如果一段逻辑只服务于一个实体、只是"放不进构造函数",那先想想是不是该重构实体,而不是急着开个领域服务。</li>
+</ul>
+
+<div id="quiz-container"></div>
+
+<div id="exercise-container"></div>
+
+<h2 id="preview">8. 课后建议</h2>
+
+<p><strong>推荐阅读 (primary source):</strong><a href="https://learn.microsoft.com/en-us/azure/architecture/microservices/model/tactical-domain-driven-design">Microsoft Azure, "Use Tactical DDD to Design Microservices"</a>——本课所有引用的出处,尤其 "Domain and application services" 那一节,篇幅短却把两层讲得最清楚。进阶读 <a href="https://www.vaughnvernon.com/">Vaughn Vernon《Implementing Domain-Driven Design》</a>中领域服务与应用服务的章节;应用服务作为"用例边界"的概念源头可参 <a href="https://martinfowler.com/eaaCatalog/serviceLayer.html">Martin Fowler, PoEAA "Service Layer"</a>(注意:Fowler 的 Service Layer 是 DDD 之前的概念、默认会装业务逻辑,比 DDD 的应用服务宽——以 Azure/Vernon 的窄定义为准)。</p>
+
+<p><strong>动手任务(本课作业):</strong>打开你项目里一个现成的 <code>@Service</code> 类(尤其那种几百行的大类)。用本课的判据表审它:① 里面的 <code>if</code> 决策,哪些是<strong>业务规则</strong>——该挪进实体或领域服务?② 剩下的"取→调→存→发"骨架,才是应用服务该留的。试着把至少一条业务规则搬出应用服务,看看搬进实体还是领域服务更自然。</p>
+
+<p><strong>速查卡:</strong>三选一判据与 Spring 落地细节已整理成可打印的 <a href="../reference/domain-application-services.html">领域/应用服务速查卡</a>,建议打印贴在工位。</p>
+
+<div class="next">
+↗ 下一课预告:<strong>工厂 (Factory)</strong>——当聚合的创建逻辑太复杂、塞不进构造函数时,用工厂封装、保证创建时的不变式。这是战术设计的收尾;之后我们将进入<strong>战略设计</strong>:限界上下文、上下文映射<br>
+📚 <a href="../reference/glossary.html">词汇表</a> · <a href="../reference/domain-application-services.html">服务速查卡</a> · <a href="../RESOURCES.md">资源列表</a>
+</div>
+
+<hr>
+<p class="citation">📖 本课依据:Microsoft Azure Architecture Center, "Use Tactical DDD to Design Microservices"("服务"总定义、领域服务定义与 <code>Scheduler</code> 例子、应用服务定义与"不含业务逻辑"、战术模式图层次说明,均已逐字核实);Martin Fowler, PoEAA "Service Layer"(应用服务边界概念源头,及其与 DDD 窄定义的差异已注明)。本课是学习过程的一部分——<strong>有任何不清楚的地方,随时问我。</strong></p>
+
+<script src="../assets/quiz.js"></script>
+<script>
+makeQuiz(document.getElementById("quiz-container"), [
+  {
+    q: "DDD 里「服务」的总判据是什么?",
+    options: [
+      "编排用例并管理事务",
+      "承载跨实体的业务规则",
+      "定义聚合的一致边界",
+      "提供对外的接口端点"
+    ],
+    answer: 1,
+    explain: "Azure 原文:a service 是 'stateless object that implements logic that doesn't naturally belong to an entity or value object'. 关键是『不自然属于某个实体/值对象』,且无状态。",
+    source: "Azure: Use Tactical DDD"
+  },
+  {
+    q: "应用服务明确不含什么?",
+    options: [
+      "任何业务规则",
+      "事务管理代码",
+      "对仓储的调用",
+      "对领域服务的调用"
+    ],
+    answer: 0,
+    explain: "Azure 原文:'They contain no business logic themselves.' 应用服务编排用例、管事务、调领域服务与仓储,但业务规则一律不装。",
+    source: "Azure: Use Tactical DDD"
+  },
+  {
+    q: "Spring 的 @Service 注解在 DDD 语义上对应什么?",
+    options: [
+      "不对应特定层需自行区分",
+      "仅对应领域服务这一层",
+      "仅对应应用服务这一层",
+      "仅可用于仓储的实现类"
+    ],
+    answer: 0,
+    explain: "@Service 只是 Spring 的通用 bean stereotype,不分领域/应用。两层都可能标它,甚至领域服务可以不标。区分靠包结构与职责(domain.service vs application)。",
+    source: "课程归纳,Spring 官方 @Service 语义"
+  },
+  {
+    q: "「选哪架无人机送货」涉及 Drone 与 Delivery,放哪最合适?",
+    options: [
+      "放进领域服务当中",
+      "放进应用服务当中",
+      "放进 Delivery 实体里",
+      "放进 Drone 仓储之中"
+    ],
+    answer: 0,
+    explain: "这正是 Azure 文档里的 Scheduler:规则跨 Drone(载重/可用)与 Delivery(时间窗/路径),不属于任何单一实体 → 领域服务。放 Delivery 里它要越界动 Drone,放应用服务则是把规则漏进编排层(贫血变体)。",
+    source: "Azure: Use Tactical DDD (Scheduler 示例)"
+  }
+]);
+
+makeExercise(document.getElementById("exercise-container"), {
+  title: "这段逻辑,归应用服务还是领域服务?",
+  prompt: "判断下列每个职责属于 应用服务(a) 还是 领域服务(d)。输入字母,空格分隔。\n\n1. 在事务里:取配送 → 调调度 → 存回 → 发事件\n2. 综合载重、时间窗、路径,从候选无人机里选一架\n3. 接收配送请求、校验调用方权限、返回响应\n4. 把多个配送划分成最优发货批次\n5. 判断某无人机能否承接某配送(载重够且时间窗匹配)",
+  placeholder: "例如:a d a d d",
+  check: (ans) => {
+    const map = { a: "应用服务", d: "领域服务" };
+    const got = ans.toLowerCase().split(/[\s,，]+/).filter(Boolean);
+    const expect = ["a", "d", "a", "d", "d"];
+    // 1 编排用例(取→调→存→发)、管事务 → 应用服务
+    // 2 选无人机的真业务规则,跨 Drone+Delivery → 领域服务
+    // 3 接收请求/鉴权/返回,是应用服务的典型技术关注点 → 应用服务
+    // 4 跨多个 Delivery 的分批规则,不属于单一聚合 → 领域服务
+    // 5 跨 Drone(载重)与 Delivery(时间窗)的判断 → 领域服务
+    if (got.length !== expect.length) {
+      return { ok: false, message: `需要回答 ${expect.length} 个,你回答了 ${got.length} 个。` };
+    }
+    const bad = [];
+    got.forEach((g, i) => {
+      if (!map[g]) bad.push(`第 ${i + 1} 个答案无效(应为 a 或 d)`);
+      else if (g !== expect[i]) bad.push(`第 ${i + 1} 个(${map[g]})不对,应是「${map[expect[i]]}」`);
+    });
+    if (bad.length) return { ok: false, message: bad.join("; ") + "。 提示:问自己「这是在编排(取、调、存、发、管事务),还是在承载一条不属于任何单一聚合的业务规则?」前者归应用服务,后者归领域服务。" };
+    return { ok: true, message: "全部正确!判据只有一条:应用服务只编排、不装规则;领域服务装的是『跨多个实体/聚合、不属于任何单一对象』的真业务规则。第 1、3 项是编排与边界关注点 → 应用服务;2、4、5 都是跨对象的业务规则 → 领域服务。" };
+  }
+});
+</script>
+</body>
+</html>
