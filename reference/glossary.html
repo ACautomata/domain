@@ -50,7 +50,10 @@
   <dd>负责聚合的持久化与检索,让领域层不依赖数据库技术。面向聚合根操作,类似集合的接口。不是每个实体一个仓储,而是每个聚合一个。</dd>
 
   <dt><strong>领域服务 (Domain Service)</strong></dt>
-  <dd>无状态对象,承载<strong>跨多个实体/聚合</strong>、不属于任何单一对象的业务逻辑。应用服务(Application Service)编排用例、管事务,与领域服务不同——领域服务装业务规则,应用服务不含业务逻辑。</dd>
+  <dd>无状态对象,承载<strong>跨多个实体/聚合</strong>、不属于任何单一对象的业务逻辑。属于领域层,与实体/值对象同级。例:无人机调度 <code>Scheduler</code>(规则跨 Drone 与 Delivery,不属于任何单一实体)。判据:领域专家会在意的真业务规则,只是塞不进单个对象。</dd>
+
+  <dt><strong>应用服务 (Application Service)</strong></dt>
+  <dd>用例的入口与编排者:取聚合→调领域服务/聚合方法→存→发事件,管事务、鉴权、通知等技术关注点。<strong>不含业务规则</strong>——决策在实体或领域服务里。位于领域层之上。⚠️ Spring 的 <code>@Service</code> 注解不分领域/应用,两层都可能标它;区分靠包结构(<code>domain.service</code> vs <code>application</code>)与职责。详见 <a href="domain-application-services.html">服务速查卡</a>(第 6 课)。</dd>
 
   <dt><strong>领域事件 (Domain Event)</strong></dt>
   <dd>领域中有意义的变化("订单已取消",而不是"一条记录被更新")。聚合状态变化后发布,是跨聚合协作的主要机制,配合最终一致性使用。</dd>
@@ -85,6 +88,7 @@
 <ul>
   <li><a href="domain-events.html">领域事件速查卡</a> —— 判别三问、过去式命名、三步生命周期、领域事件 vs 集成事件(第 4 课)。</li>
   <li><a href="repositories.html">仓储速查卡</a> —— 每聚合根一个、Spring Data 落地、JDBC 焊死边界、事务与事件发布时机(第 5 课)。</li>
+  <li><a href="domain-application-services.html">领域/应用服务速查卡</a> —— 三选一判据、领域服务跨对象规则、应用服务不含业务规则、Spring <code>@Service</code> 陷阱(第 6 课)。</li>
 </ul>
 
 <h2>学习路径速览</h2>
@@ -96,7 +100,7 @@
   <tr><td>战术</td><td>聚合(一致性边界)</td><td><a href="../lessons/0003-aggregates.html">第 3 课</a></td></tr>
   <tr><td>战术</td><td>领域事件(跨聚合协作)</td><td><a href="../lessons/0004-domain-events.html">第 4 课</a> · <a href="domain-events.html">速查卡</a></td></tr>
   <tr><td>战术</td><td>仓储(每聚合根一个)</td><td><a href="../lessons/0005-repositories.html">第 5 课</a> · <a href="repositories.html">速查卡</a></td></tr>
-  <tr><td>战术</td><td>领域服务 vs 应用服务</td><td>后续课程</td></tr>
+  <tr><td>战术</td><td>领域服务 vs 应用服务</td><td><a href="../lessons/0006-domain-and-application-services.html">第 6 课</a> · <a href="domain-application-services.html">速查卡</a></td></tr>
   <tr><td>战略</td><td>限界上下文、子域、上下文映射</td><td>后续课程</td></tr>
 </table>
 
